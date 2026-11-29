@@ -1,4 +1,4 @@
-import { Box, Card, CardActionArea, Chip, Container, Stack, ToggleButton, ToggleButtonGroup, Typography } from '@mui/material';
+import { Box, Card, CardActionArea, Chip, Container, Paper, Stack, ToggleButton, ToggleButtonGroup, Typography } from '@mui/material';
 import { useEffect, useState } from 'react';
 import Plot from '../components/Plot';
 import { Chapter, ErrorBox, Loading, Panel } from '../components/ui';
@@ -6,6 +6,7 @@ import { loadSeason } from '../lib/data';
 import type { SeasonStory } from '../lib/story';
 import { focusOpacity, useAsync, useFocus } from '../hooks';
 import { colors } from '../theme';
+import { useSpoilers } from '../lib/spoilers';
 
 export default function SeasonPage({ year }: { year: number }) {
   const season = useAsync(() => loadSeason(year), `season-${year}`);
@@ -27,13 +28,51 @@ export default function SeasonPage({ year }: { year: number }) {
   );
 }
 
-function SeasonContent({ season }: { season: SeasonStory }) {
+/**
+ * The season with hidden sessions (No Spoilers) taken out: their podium, pole
+ * or sprint winner removed, and the standings cut off just before the first
+ * hidden scoring session.
+ */
+function spoilerSafe(season: SeasonStory, isHidden: (year: number, round: number, code: string, end: string) => boolean) {
+  const hiddenRounds = new Set<number>();
+  const hiddenNames: string[] = [];
+  const end = (round: number, code: string) => season.events.find((e) => e.round === round)?.sessions.find((x) => x.code === code)?.dateEnd ?? '';
+  const events = season.events.map((e) => {
+    const copy = { ...e };
+    for (const x of e.sessions) {
+      if (!isHidden(season.year, e.round, x.code, x.dateEnd)) continue;
+      if (x.code === 'R') {
+        copy.podium = [];
+        hiddenRounds.add(e.round);
+      }
+      if (x.code === 'Q') copy.pole = null;
+      if (x.code === 'S') copy.sprintWinner = null;
+      hiddenNames.push(`${e.name.replace(' Grand Prix', ' GP')} ${x.name.toLowerCase()}`);
+    }
+    return copy;
+  });
+  const cutAt = season.standings.labels.findIndex((l) => isHidden(season.year, l.round, l.code, end(l.round, l.code)));
+  const cut = <T,>(xs: T[]) => (cutAt < 0 ? xs : xs.slice(0, cutAt));
+  const standings = {
+    labels: cut(season.standings.labels),
+    drivers: season.standings.drivers.map((r) => ({ ...r, points: cut(r.points) })),
+    teams: season.standings.teams.map((r) => ({ ...r, points: cut(r.points) })),
+  };
+  const first = cutAt >= 0 ? season.standings.labels[cutAt] : null;
+  const firstHiddenScoring = first ? `the ${first.event.replace(' Grand Prix', ' GP')} ${first.code === 'S' ? 'sprint' : 'race'}` : '';
+  return { season: { ...season, events, standings }, hiddenRounds, hiddenNames, standingsCut: cutAt >= 0, firstHiddenScoring };
+}
+
+function SeasonContent({ season: full }: { season: SeasonStory }) {
+  const spoilers = useSpoilers();
+  const { season, hiddenRounds, hiddenNames, standingsCut, firstHiddenScoring } = spoilerSafe(full, spoilers.isHidden);
   const drivers = new Map(season.drivers.map((d) => [d.number, d]));
   const now = Date.now();
   const run = season.events.filter((e) => e.podium.length);
-  const leader = season.standings.drivers[0];
-  const second = season.standings.drivers[1];
   const last = (p: (number | null)[]) => p[p.length - 1] ?? 0;
+  const ranked = [...season.standings.drivers].sort((a, b) => last(b.points) - last(a.points));
+  const leader = ranked[0];
+  const second = ranked[1];
   const winners = new Map<number, number>();
   run.forEach((e) => winners.set(e.podium[0], (winners.get(e.podium[0]) ?? 0) + 1));
   const topWinner = [...winners].sort((a, b) => b[1] - a[1])[0];
@@ -46,7 +85,16 @@ function SeasonContent({ season }: { season: SeasonStory }) {
         {topWinner && ` ${drivers.get(topWinner[0])?.name} has won the most races (${topWinner[1]}).`}
       </Typography>
 
-      <Hub season={season} />
+      {hiddenNames.length > 0 && (
+        <Paper sx={{ mt: 3, p: 1.5, px: 2, borderLeft: `4px solid ${colors.accent}` }}>
+          <Typography variant="body2">
+            <b>No Spoilers:</b> {hiddenNames.length > 3 ? `${hiddenNames.slice(0, 3).join(', ')} and ${hiddenNames.length - 3} more` : hiddenNames.join(' and ')} {hiddenNames.length > 1 ? 'are' : 'is'} hidden
+            {standingsCut ? `; standings are shown as they stood before ${firstHiddenScoring}` : ''}. Reveal a session on its page, or turn No Spoilers off with the eye in the top bar.
+          </Typography>
+        </Paper>
+      )}
+
+      <Hub season={season} hiddenRounds={hiddenRounds} />
 
       {season.standings.labels.length > 0 && (
         <Chapter id="championship" title="Championship" takeaway="Points after every race and sprint. Click a driver in the legend to hide them; double-click to isolate.">
@@ -82,8 +130,8 @@ function SeasonContent({ season }: { season: SeasonStory }) {
                       })}
                     </Stack>
                   ) : (
-                    <Typography variant="body2" sx={{ color: colors.muted }}>
-                      {started ? 'In progress' : 'Upcoming'}
+                    <Typography variant="body2" sx={{ color: hiddenRounds.has(e.round) ? colors.accent : colors.muted }}>
+                      {hiddenRounds.has(e.round) ? 'Result hidden' : started ? 'In progress' : 'Upcoming'}
                     </Typography>
                   )}
                 </CardActionArea>
@@ -103,7 +151,7 @@ const lastPoints = (p: (number | null)[]) => {
 };
 
 /** Top of the season page: latest and next race, then the standings at a glance. */
-function Hub({ season }: { season: SeasonStory }) {
+function Hub({ season, hiddenRounds }: { season: SeasonStory; hiddenRounds: Set<number> }) {
   const drivers = new Map(season.drivers.map((d) => [d.number, d]));
   const now = Date.now();
   const latest = [...season.events].reverse().find((e) => e.sessions.some((s) => Date.parse(s.dateEnd) < now));
@@ -128,8 +176,7 @@ function Hub({ season }: { season: SeasonStory }) {
                 {latest.name}
               </Typography>
               <Typography variant="body2" sx={{ color: colors.muted, mt: 0.5 }}>
-                {latest.podium.length ? `Won by ${drivers.get(latest.podium[0])?.name ?? '?'}, ahead of ${latest.podium.slice(1).map((n) => drivers.get(n)?.code ?? n).join(' and ')}. ` : ''}
-                Read the story →
+                {latest.podium.length ? `Won by ${drivers.get(latest.podium[0])?.name ?? '?'}, ahead of ${latest.podium.slice(1).map((n) => drivers.get(n)?.code ?? n).join(' and ')}. Read the story →` : hiddenRounds.has(latest.round) ? 'Result hidden. Reveal it when you are ready →' : 'Read the story →'}
               </Typography>
             </CardActionArea>
           </Card>

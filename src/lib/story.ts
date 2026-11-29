@@ -192,6 +192,8 @@ export interface SessionStory {
   summary: string[];
   /** Optional AI-written recap (only in pre-computed data). */
   aiSummary?: string;
+  /** Optional AI-written, spoiler-free teaser and a line per driver for the step-by-step reveal. */
+  reveal?: { teaser: string; lines: Record<string, string> };
 }
 
 export interface TelemetryLap {

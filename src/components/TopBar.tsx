@@ -1,4 +1,7 @@
-import { AppBar, Box, Button, Chip, MenuItem, Select, Stack, Toolbar, Typography } from '@mui/material';
+import { AppBar, Box, Button, Chip, IconButton, MenuItem, Select, Stack, Toolbar, Tooltip, Typography } from '@mui/material';
+import VisibilityOffIcon from '@mui/icons-material/VisibilityOff';
+import VisibilityIcon from '@mui/icons-material/Visibility';
+import { SPOILER_WINDOW_DAYS, useSpoilers } from '../lib/spoilers';
 import { FIRST_YEAR } from '../lib/f1data';
 import { loadSeason } from '../lib/data';
 import { navigate, Route, useAsync } from '../hooks';
@@ -85,7 +88,20 @@ export default function TopBar({ route }: { route: Route }) {
         <Button href={`#/${year}`} size="small" variant={route.page === 'season' ? 'contained' : 'text'} color="inherit" sx={{ fontWeight: 700 }}>
           {year} season
         </Button>
+        <SpoilerToggle />
       </Toolbar>
     </AppBar>
+  );
+}
+
+/** The No Spoilers switch: an eye, crossed out while results are hidden. */
+function SpoilerToggle() {
+  const { enabled, setEnabled } = useSpoilers();
+  return (
+    <Tooltip title={enabled ? `No Spoilers is on: results from the last ${SPOILER_WINDOW_DAYS} days stay hidden until you reveal them. Click to show everything.` : 'No Spoilers is off. Click to hide recent results.'}>
+      <IconButton size="small" onClick={() => setEnabled(!enabled)} aria-label={enabled ? 'Turn No Spoilers off' : 'Turn No Spoilers on'} sx={{ color: enabled ? colors.accent : colors.muted, border: `1px solid ${enabled ? colors.accent : colors.border}` }}>
+        {enabled ? <VisibilityOffIcon fontSize="small" /> : <VisibilityIcon fontSize="small" />}
+      </IconButton>
+    </Tooltip>
   );
 }

@@ -65,3 +65,100 @@ export async function aiSummary(story: SessionStory): Promise<string | null> {
     .trim();
   return text || null;
 }
+
+// -- No Spoilers reveal ---------------------------------------------------------------------
+
+const REVEAL_SYSTEM = `You write copy for a spoiler-free "reveal" of a Formula 1 session on a
+data dashboard. Use only the facts you are given; never invent causes, quotes
+or context. Plain, lively British English, no emoji or markdown.
+
+Return JSON only, shaped {"teaser": string, "lines": {"<car number>": string}}.
+
+teaser: 2-3 sentences (max 60 words) that make someone want to watch, WITHOUT
+spoiling anything: never name or hint at any driver, team, winner, pole
+sitter, podium, retirement, or who gained or lost. You may describe the kind of
+session (weather, safety cars or red flags, how close it was at the front,
+how much overtaking, strategy variety).
+
+lines: one entry for every car number listed, max 20 words each, about that
+driver's own session and result. They are revealed one at a time from the back
+of the field, so never mention any other driver by name, nor anyone else's
+position or result.`;
+
+function revealFacts(story: SessionStory): string {
+  const byNumber = new Map(story.drivers.map((d) => [d.number, d]));
+  const stops = new Map<number, number>();
+  story.pits.forEach((p) => stops.set(p.driver, (stops.get(p.driver) ?? 0) + 1));
+  const penalties = (n: number) => story.messages.filter((m) => m.kind === 'penalty' && m.drivers.includes(n) && !/SERVED/i.test(m.text)).map((m) => m.text);
+  const deleted = (n: number) => story.messages.filter((m) => m.kind === 'track-limits' && m.drivers.includes(n)).length;
+  const lines = [facts(story), '', 'Per driver:'];
+  for (const r of story.classification) {
+    const d = byNumber.get(r.driver);
+    const bits = [`#${r.driver} ${d?.name ?? ''} (${d?.team ?? '?'})`, `result ${r.position ? `P${r.position}` : '-'} ${r.status}`];
+    if (story.meta.kind === 'race') {
+      bits.push(`grid ${r.grid ?? '?'}`, `laps ${r.laps}`, `stops ${stops.get(r.driver) ?? 0}`);
+      if (typeof r.gap === 'number') bits.push(`gap to winner ${r.gap}s`);
+      const start = story.start.find((s) => s.driver === r.driver);
+      if (start?.grid && start.afterLap1) bits.push(`lap 1: P${start.grid} to P${start.afterLap1}`);
+      if (story.fastest[0]?.driver === r.driver) bits.push('fastest lap of the race');
+    } else if (r.qTimes) {
+      bits.push(`Q times ${r.qTimes.map((t) => (t == null ? '-' : formatTime(t))).join(' / ')}`);
+    }
+    const pen = penalties(r.driver);
+    if (pen.length) bits.push(`penalties: ${pen.join(' | ')}`);
+    const del = deleted(r.driver);
+    if (del) bits.push(`${del} lap times deleted for track limits`);
+    lines.push(`  ${bits.join('; ')}`);
+  }
+  return lines.join('\n');
+}
+
+export async function aiReveal(story: SessionStory): Promise<{ teaser: string; lines: Record<string, string> } | null> {
+  const response = await client.beta.messages.create({
+    model: 'claude-opus-5-5',
+    max_tokens: 8000,
+    output_config: { effort: 'medium' },
+    betas: ['server-side-fallback-2026-07-01'],
+    fallbacks: 'default',
+    system: REVEAL_SYSTEM,
+    messages: [{ role: 'user', content: `Facts:\n\n${revealFacts(story)}` }],
+  });
+  if (response.stop_reason === 'refusal' || response.stop_reason === 'max_tokens') return null;
+  const text = response.content
+    .filter((b): b is Anthropic.Beta.BetaTextBlock => b.type === 'text')
+    .map((b) => b.text)
+    .join('');
+  const json = text.slice(text.indexOf('{'), text.lastIndexOf('}') + 1);
+  try {
+    const parsed = JSON.parse(json) as { teaser?: unknown; lines?: unknown };
+    if (typeof parsed.teaser !== 'string' || !parsed.lines || typeof parsed.lines !== 'object') return null;
+    const lines: Record<string, string> = {};
+    for (const [k, v] of Object.entries(parsed.lines as Record<string, unknown>)) if (typeof v === 'string' && v.trim()) lines[k.replace(/^#/, '')] = v.trim();
+    return checkSpoilers(story, { teaser: parsed.teaser.trim(), lines });
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Safety net for the reveal copy: the teaser may not name any driver or team,
+ * and a driver's line may not name another driver. Anything that does is
+ * dropped (the page falls back to its own spoiler-free text).
+ */
+export function checkSpoilers(story: SessionStory, reveal: { teaser: string; lines: Record<string, string> }) {
+  const esc = (w: string) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  // surnames and team names in any case; three-letter codes only in capitals ("GAS", not "gas")
+  const names = (d: SessionStory['drivers'][number]) => [new RegExp(`\\b${esc(d.name.split(' ').slice(-1)[0])}\\b`, 'i'), new RegExp(`\\b${esc(d.code)}\\b`)];
+  const generic = new Set(['racing', 'team', 'red']);
+  const teams = [...new Set(story.drivers.map((d) => d.team))]
+    .flatMap((t) => [t, t.split(' ')[0]])
+    .filter((w) => w.length >= 4 && !generic.has(w.toLowerCase()))
+    .map((w) => new RegExp(`\\b${esc(w)}\\b`, 'i'));
+  const leaky = [...story.drivers.flatMap(names), ...teams].some((re) => re.test(reveal.teaser));
+  const lines: Record<string, string> = {};
+  for (const [num, line] of Object.entries(reveal.lines)) {
+    const others = story.drivers.filter((d) => String(d.number) !== num).flatMap(names);
+    if (!others.some((re) => re.test(line))) lines[num] = line;
+  }
+  return { teaser: leaky ? '' : reveal.teaser, lines };
+}

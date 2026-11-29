@@ -21,7 +21,7 @@ import { setResponseStore } from '../src/lib/openf1';
 import { clearSessionCache, FIRST_YEAR } from '../src/lib/f1data';
 import { buildEnergy, buildPositions, buildSeason, buildStory, buildTelemetry, ENERGY_VERSION, kindOf, POSITIONS_VERSION, SessionStory, STORY_VERSION, TELEMETRY_VERSION } from '../src/lib/story';
 import { fsStore } from './fs-store';
-import { aiSummary } from './ai-summary';
+import { aiReveal, aiSummary } from './ai-summary';
 import { collectVideos } from './videos';
 import { collectPress, SessionRef } from './press';
 import type { EventRef } from '../src/lib/videos';
@@ -130,7 +130,7 @@ async function main() {
       let story = await readJson<SessionStory>(`${base}.json`);
       const needsStory = !story || story.version !== STORY_VERSION;
       const wantsAi = withAi && kindOf(s.code) !== 'practice' && Date.now() - s.end < AI_WINDOW_MS;
-      const needsAi = wantsAi && !story?.aiSummary;
+      const needsAi = wantsAi && (!story?.aiSummary || !story?.reveal);
       const needsTelemetry =
         TELEMETRY_CODES.has(s.code) && (await readJson<{ version: number }>(`${base}.telemetry.json`))?.version !== TELEMETRY_VERSION;
 
@@ -146,15 +146,29 @@ async function main() {
       }
       if (needsStory) {
         const previousRecap = story?.aiSummary;
+        const previousReveal = story?.reveal;
         story = await buildStory(s.year, s.round, s.code);
-        if (previousRecap) story.aiSummary = previousRecap; // don't pay for it twice
+        // don't pay for them twice
+        if (previousRecap) story.aiSummary = previousRecap;
+        if (previousReveal) story.reveal = previousReveal;
       }
       if (needsAi && story) {
-        try {
-          const text = await aiSummary(story);
-          if (text) story.aiSummary = text;
-        } catch (e) {
-          console.warn(`  AI recap failed for ${label}: ${(e as Error).message}`);
+        if (!story.aiSummary) {
+          try {
+            const text = await aiSummary(story);
+            if (text) story.aiSummary = text;
+          } catch (e) {
+            console.warn(`  AI recap failed for ${label}: ${(e as Error).message}`);
+          }
+        }
+        if (!story.reveal) {
+          try {
+            const reveal = await aiReveal(story);
+            // an empty reveal marks it as tried, so a bad answer isn't paid for again on every run
+            story.reveal = reveal ?? { teaser: '', lines: {} };
+          } catch (e) {
+            console.warn(`  AI reveal failed for ${label}: ${(e as Error).message}`);
+          }
         }
       }
       if (story && (needsStory || needsAi)) await writeJson(`${base}.json`, story);
@@ -162,7 +176,7 @@ async function main() {
       if (needsEnergy) await writeJson(`${base}.energy.json`, await buildEnergy(s.year, s.round, s.code));
       if (needsPositions) await writeJson(`${base}.positions.json`, await buildPositions(s.year, s.round, s.code));
       built++;
-      console.log(`✓ ${label}${story?.aiSummary && needsAi ? ' (+AI recap)' : ''}`);
+      console.log(`✓ ${label}${needsAi ? ` (AI:${story?.aiSummary ? ' recap' : ''}${story?.reveal ? ' reveal' : ''})` : ''}`);
     } catch (e) {
       failed++;
       console.warn(`✗ ${label}: ${(e as Error).message}`);

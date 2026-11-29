@@ -17,6 +17,8 @@ import KeyMoments from '../components/KeyMoments';
 import LapAnimation from '../charts/lapAnimation';
 import Highlights from '../components/Highlights';
 import Press from '../components/Press';
+import SpoilerGate from '../components/SpoilerGate';
+import { useSpoilers } from '../lib/spoilers';
 
 export default function SessionPage({ year, round, code, tab }: { year: number; round: number; code: string; tab?: string }) {
   const story = useAsync(() => loadStory(year, round, code), `${year}/${round}/${code}`);
@@ -33,10 +35,29 @@ export default function SessionPage({ year, round, code, tab }: { year: number; 
         <Container maxWidth="lg" sx={{ py: { xs: 3, md: 5 } }}>
           {story.loading && <Loading label="Building the story…" minHeight={400} />}
           {story.error && <ErrorBox message={story.error} />}
-          {story.data && <Story story={story.data} tab={tab} />}
+          {story.data && <SpoilerAware story={story.data} tab={tab} />}
         </Container>
       </RadioProvider>
     </FocusContext.Provider>
+  );
+}
+
+/** Hidden sessions (No Spoilers mode) show the teaser and reveal instead of the story. */
+function SpoilerAware({ story, tab }: { story: SessionStory; tab?: string }) {
+  const spoilers = useSpoilers();
+  const { year, round, code, dateEnd } = story.meta;
+  if (!spoilers.isHidden(year, round, code, dateEnd)) return <Story story={story} tab={tab} />;
+  return (
+    <>
+      <Header story={story} />
+      <SpoilerGate
+        story={story}
+        onRevealed={(next) => {
+          window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
+          if (next) navigate({ page: 'session', year, round, code, tab: next });
+        }}
+      />
+    </>
   );
 }
 
