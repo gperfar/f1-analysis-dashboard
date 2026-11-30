@@ -18,7 +18,8 @@ import LapAnimation from '../charts/lapAnimation';
 import Highlights from '../components/Highlights';
 import Press from '../components/Press';
 import SpoilerGate from '../components/SpoilerGate';
-import { useSpoilers } from '../lib/spoilers';
+import { sessionId, SPOILER_CODES, useSpoilers } from '../lib/spoilers';
+import ReplayIcon from '@mui/icons-material/Replay';
 
 export default function SessionPage({ year, round, code, tab }: { year: number; round: number; code: string; tab?: string }) {
   const story = useAsync(() => loadStory(year, round, code), `${year}/${round}/${code}`);
@@ -113,7 +114,7 @@ function Story({ story, tab }: { story: SessionStory; tab?: string }) {
 
   return (
     <ReplayGotoContext.Provider value={replayGoto}>
-      <Header story={story} />
+      <Header story={story} replayable />
       {active === 'story' && <StoryHero story={story} />}
       <div ref={anchor} />
       <TabBar tabs={tabs} active={active} hrefFor={hrefFor} />
@@ -192,7 +193,8 @@ interface ChapterDef {
 
 // -- header ------------------------------------------------------------------------------
 
-function Header({ story }: { story: SessionStory }) {
+function Header({ story, replayable }: { story: SessionStory; replayable?: boolean }) {
+  const spoilers = useSpoilers();
   const { meta } = story;
   const date = meta.dateStart ? new Date(meta.dateStart).toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' }) : '';
   return (
@@ -208,6 +210,19 @@ function Header({ story }: { story: SessionStory }) {
         {meta.totalLaps > 0 && meta.kind === 'race' && <Chip size="small" label={`${meta.totalLaps} laps`} variant="outlined" />}
         {meta.weather?.air != null && <Chip size="small" label={`Air ${meta.weather.air}°C · track ${meta.weather.track}°C`} variant="outlined" />}
         {meta.weather?.rain && <Chip size="small" label="Rain" color="info" variant="outlined" />}
+        {replayable && SPOILER_CODES.has(meta.code) && (
+          <Chip
+            size="small"
+            icon={<ReplayIcon fontSize="small" />}
+            label="Replay the reveal"
+            variant="outlined"
+            onClick={() => {
+              spoilers.replay(sessionId(meta.year, meta.round, meta.code));
+              window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
+            }}
+            sx={{ borderColor: colors.accent, color: colors.text }}
+          />
+        )}
       </Stack>
 
     </Box>

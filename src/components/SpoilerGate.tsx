@@ -8,7 +8,7 @@ import { Avatar, Box, Button, Chip, Paper, Stack, Switch, Typography } from '@mu
 import { keyframes } from '@mui/system';
 import type { DriverRef, SessionStory } from '../lib/story';
 import { revealSteps, watchability } from '../lib/reveal';
-import { readProgress, revealSession, saveProgress, sessionId } from '../lib/spoilers';
+import { isReplaying, readProgress, revealSession, saveProgress, sessionId } from '../lib/spoilers';
 import { colors } from '../theme';
 import { contrastText } from './ui';
 
@@ -26,7 +26,8 @@ interface Props {
 export default function SpoilerGate({ story, onRevealed }: Props) {
   const { year, round, code } = story.meta;
   const id = sessionId(year, round, code);
-  const [started, setStarted] = useState(() => readProgress(id) > 0);
+  // a replay goes straight into the countdown
+  const [started, setStarted] = useState(() => readProgress(id) > 0 || isReplaying(id));
   const reveal = (tab?: string) => {
     revealSession(id);
     onRevealed(tab);

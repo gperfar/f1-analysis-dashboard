@@ -13,6 +13,7 @@ export const SPOILER_WINDOW_DAYS = 7;
 const MODE_KEY = 'f1:no-spoilers';
 const REVEALED_KEY = 'f1:revealed';
 const PROGRESS_KEY = 'f1:reveal-progress';
+const REPLAY_KEY = 'f1:replaying';
 
 function read<T>(key: string, fallback: T): T {
   try {
@@ -33,6 +34,8 @@ function write(key: string, value: unknown) {
 
 let enabled = read<boolean>(MODE_KEY, true);
 let revealed = new Set(read<string[]>(REVEALED_KEY, []));
+/** Sessions you asked to see revealed again: hidden whatever the mode or their age. */
+const replaying = new Set(read<string[]>(REPLAY_KEY, []));
 const listeners = new Set<() => void>();
 const emit = () => listeners.forEach((l) => l());
 
@@ -46,19 +49,28 @@ export function setSpoilersEnabled(value: boolean) {
 
 export function revealSession(id: string) {
   revealed.add(id);
+  replaying.delete(id);
+  write(REPLAY_KEY, [...replaying]);
   write(REVEALED_KEY, [...revealed].slice(-200));
   clearProgress(id);
   emit();
 }
 
-export function hideSessionAgain(id: string) {
+/** Hide a session again and start its reveal from the beginning. */
+export function replayReveal(id: string) {
   revealed.delete(id);
   write(REVEALED_KEY, [...revealed]);
+  replaying.add(id);
+  write(REPLAY_KEY, [...replaying]);
+  clearProgress(id);
   emit();
 }
 
+export const isReplaying = (id: string) => replaying.has(id);
+
 /** Whether a session's results should be hidden right now. */
 export function isHidden(year: number, round: number, code: string, dateEnd: string | null | undefined): boolean {
+  if (replaying.has(sessionId(year, round, code))) return true;
   if (!enabled || !SPOILER_CODES.has(code)) return false;
   const end = dateEnd ? Date.parse(dateEnd) : NaN;
   // not finished yet (nothing to spoil) or too old to hide
@@ -91,5 +103,5 @@ export function useSpoilers() {
       listeners.delete(l);
     };
   }, []);
-  return { enabled, isHidden, setEnabled: setSpoilersEnabled, reveal: revealSession, hideAgain: hideSessionAgain };
+  return { enabled, isHidden, setEnabled: setSpoilersEnabled, reveal: revealSession, replay: replayReveal };
 }
