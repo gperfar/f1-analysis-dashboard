@@ -1,0 +1,60 @@
+name: Weekend AI reminder
+
+# A couple of days before each race weekend, open an issue assigned to the
+# repository owner, so GitHub emails them. Replying "yes" to that email (or
+# commenting "yes" on the issue) turns AI text on for the weekend; ignoring it
+# keeps the weekend free of API costs. See deploy.yml for the reply handling.
+
+on:
+  schedule:
+    - cron: '0 12 * * *'
+  workflow_dispatch:
+
+permissions:
+  issues: write
+
+jobs:
+  remind:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Open a reminder for the next race weekend
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OWNER: ${{ github.repository_owner }}
+          SITE: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}
+        run: |
+          year=$(date -u +%Y)
+          now=$(date -u +%s)
+          season=$(curl -sf "$SITE/data/$year/season.json") || { echo "No season data for $year"; exit 0; }
+          # the next weekend whose first session starts 36-84 hours from now
+          next=$(printf '%s' "$season" | jq -c --argjson now "$now" '
+            [.events[]
+              | select(.sessions | length > 0)
+              | {round, name, start: (.sessions[0].dateStart | sub("\\+00:00$"; "Z") | sub("\\.[0-9]+"; "") | fromdateiso8601), sprint: ([.sessions[].code] | index("S") != null)}
+              | select(.start > $now + 36*3600 and .start <= $now + 84*3600)][0] // empty')
+          if [ -z "$next" ]; then echo "No race weekend in 1.5-3.5 days"; exit 0; fi
+          round=$(printf '%s' "$next" | jq -r .round)
+          name=$(printf '%s' "$next" | jq -r .name)
+          sprint=$(printf '%s' "$next" | jq -r .sprint)
+          title="AI weekend: $year/$round · $name?"
+          existing=$(gh issue list --repo "$GITHUB_REPOSITORY" --state all --search "\"AI weekend: $year/$round \" in:title" --json number --jq length)
+          if [ "$existing" != "0" ]; then echo "Already asked about $year/$round"; exit 0; fi
+          sessions="qualifying and race"
+          [ "$sprint" = "true" ] && sessions="sprint qualifying, sprint, qualifying and race"
+          body=$(cat <<EOF
+          **$name** is coming up. Do you want AI text for this weekend?
+
+          **Reply \`yes\` to this email** (or comment \`yes\` here) and, as each session finishes, the site will get:
+          - an AI recap of the $sessions
+          - the spoiler-free teaser and a line per driver for the No Spoilers reveal
+          - live-style commentary for "Watch it unfold"
+          - a digest of the press coverage
+
+          That's roughly one short Claude call per session, a few cents for the weekend.
+
+          **Ignore this** to keep the weekend free: everything else (charts, telemetry, reveals with the template text) works as usual, and you can still ask for a single session later with the ✨ button on its page.
+
+          $SITE/#/$year
+          EOF
+          )
+          gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" --body "$body" --assignee "$OWNER"

@@ -18,8 +18,12 @@ import LapAnimation from '../charts/lapAnimation';
 import Highlights from '../components/Highlights';
 import Press from '../components/Press';
 import SpoilerGate from '../components/SpoilerGate';
-import { sessionId, SPOILER_CODES, useSpoilers } from '../lib/spoilers';
+import { isRevealed, sessionId, SPOILER_CODES, useSpoilers } from '../lib/spoilers';
+import { useGame } from '../lib/game';
 import ReplayIcon from '@mui/icons-material/Replay';
+import AutoAwesomeIcon from '@mui/icons-material/AutoAwesome';
+import PlayCircleIcon from '@mui/icons-material/PlayCircle';
+import { aiRequestUrl, isOwner } from '../lib/owner';
 
 export default function SessionPage({ year, round, code, tab }: { year: number; round: number; code: string; tab?: string }) {
   const story = useAsync(() => loadStory(year, round, code), `${year}/${round}/${code}`);
@@ -46,8 +50,12 @@ export default function SessionPage({ year, round, code, tab }: { year: number; 
 /** Hidden sessions (No Spoilers mode) show the teaser and reveal instead of the story. */
 function SpoilerAware({ story, tab }: { story: SessionStory; tab?: string }) {
   const spoilers = useSpoilers();
+  const game = useGame();
   const { year, round, code, dateEnd } = story.meta;
-  if (!spoilers.isHidden(year, round, code, dateEnd)) return <Story story={story} tab={tab} />;
+  const id = sessionId(year, round, code);
+  // a friend's challenge you haven't answered keeps the result hidden, whatever its age
+  const challenged = SPOILER_CODES.has(code) && !isRevealed(id) && Object.values(game.friends).some((s) => s[id]);
+  if (!spoilers.isHidden(year, round, code, dateEnd) && !challenged) return <Story story={story} tab={tab} />;
   return (
     <>
       <Header story={story} />
@@ -210,6 +218,32 @@ function Header({ story, replayable }: { story: SessionStory; replayable?: boole
         {meta.totalLaps > 0 && meta.kind === 'race' && <Chip size="small" label={`${meta.totalLaps} laps`} variant="outlined" />}
         {meta.weather?.air != null && <Chip size="small" label={`Air ${meta.weather.air}°C · track ${meta.weather.track}°C`} variant="outlined" />}
         {meta.weather?.rain && <Chip size="small" label="Rain" color="info" variant="outlined" />}
+        {isOwner() && SPOILER_CODES.has(meta.code) && (!story.aiSummary || !story.reveal?.teaser || (meta.kind === 'race' && !story.reveal?.commentary)) && (
+          <Chip
+            size="small"
+            icon={<AutoAwesomeIcon fontSize="small" />}
+            label="Get the AI magic"
+            component="a"
+            href={aiRequestUrl(meta.year, meta.round, meta.code, `${meta.event} ${meta.year} ${meta.name}`)}
+            target="_blank"
+            rel="noopener"
+            clickable
+            sx={{ bgcolor: 'rgba(245,197,24,0.12)', border: '1px solid #f5c518', color: colors.text }}
+          />
+        )}
+        {replayable && meta.kind === 'race' && story.circuit && (
+          <Chip
+            size="small"
+            icon={<PlayCircleIcon fontSize="small" />}
+            label="Watch it unfold"
+            variant="outlined"
+            onClick={() => {
+              spoilers.replay(sessionId(meta.year, meta.round, meta.code), 'unfold');
+              window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
+            }}
+            sx={{ borderColor: colors.accent, color: colors.text }}
+          />
+        )}
         {replayable && SPOILER_CODES.has(meta.code) && (
           <Chip
             size="small"

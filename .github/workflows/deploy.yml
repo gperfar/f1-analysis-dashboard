@@ -11,11 +11,22 @@ on:
       budget_minutes:
         description: Minutes to spend downloading session data
         default: '5'
+      ai_request:
+        description: 'Turn on AI text for a session (2026/22/R) or a whole weekend (2026/23)'
+        default: ''
+  # AI text is only written on request. The owner asks by opening an issue
+  # titled "AI: 2026/22/R" (the site's "Get the AI magic" button), or by
+  # replying "yes" to the weekly "AI weekend: ..." reminder email.
+  issues:
+    types: [opened]
+  issue_comment:
+    types: [created]
 
 permissions:
   contents: write # push pre-computed data to the `data` branch
   pages: write
   id-token: write
+  issues: write # comment on and close AI request issues
 
 # One run at a time; a newer run waits instead of cancelling a deploy.
 concurrency:
@@ -23,7 +34,45 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # Works out whether this run should happen and which AI request it carries.
+  # Only the repository owner's issues and comments count, so nobody else
+  # can spend API credit.
+  request:
+    if: >-
+      github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'issues' && github.event.issue.user.login == github.repository_owner && startsWith(github.event.issue.title, 'AI')) ||
+      (github.event_name == 'issue_comment' && github.event.comment.user.login == github.repository_owner && startsWith(github.event.issue.title, 'AI weekend'))
+    runs-on: ubuntu-latest
+    outputs:
+      spec: ${{ steps.parse.outputs.spec }}
+      proceed: ${{ steps.parse.outputs.proceed }}
+    steps:
+      - id: parse
+        env:
+          EVENT: ${{ github.event_name }}
+          TITLE: ${{ github.event.issue.title }}
+          BODY: ${{ github.event.comment.body }}
+          INPUT: ${{ inputs.ai_request }}
+        run: |
+          spec=""
+          case "$EVENT" in
+            issues) spec=$(printf '%s' "$TITLE" | grep -oE '[0-9]{4}/[0-9]{1,2}(/[A-Za-z0-9]{1,3})?' | head -1 || true) ;;
+            issue_comment)
+              if printf '%s\n' "$BODY" | grep -v '^>' | grep -m1 -v '^[[:space:]]*$' | grep -qiE '^[[:space:]]*(yes|y|si|sí|ok|dale)([^a-z]|$)'; then
+                spec=$(printf '%s' "$TITLE" | grep -oE '[0-9]{4}/[0-9]{1,2}' | head -1 || true)
+              fi ;;
+            workflow_dispatch) spec="$INPUT" ;;
+          esac
+          printf '%s' "$spec" | grep -qE '^[0-9]{4}/[0-9]{1,2}(/[A-Za-z0-9]{1,3})?$' || spec=""
+          proceed=true
+          if { [ "$EVENT" = issues ] || [ "$EVENT" = issue_comment ]; } && [ -z "$spec" ]; then proceed=false; fi
+          echo "spec=$spec" >> "$GITHUB_OUTPUT"
+          echo "proceed=$proceed" >> "$GITHUB_OUTPUT"
+          echo "AI request: ${spec:-none}"
+
   build:
+    needs: request
+    if: needs.request.outputs.proceed == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
@@ -58,23 +107,16 @@ jobs:
           key: openf1-${{ github.run_id }}
           restore-keys: openf1-
 
-      # AI text costs API credit, so it switches itself off when the project
-      # looks abandoned: no commit to main in 60 days. Any push turns it back on.
-      - name: Check if the project is in use
-        id: activity
-        run: |
-          age_days=$(( ($(date +%s) - $(git log -1 --format=%ct)) / 86400 ))
-          if [ "$age_days" -le 60 ]; then echo "active=true" >> "$GITHUB_OUTPUT"; else echo "active=false" >> "$GITHUB_OUTPUT"; echo "Last commit $age_days days ago: AI recaps off"; fi
-
       - name: Build session data
         env:
-          # Optional: set this repository secret to add AI-written recaps.
-          ANTHROPIC_API_KEY: ${{ steps.activity.outputs.active == 'true' && secrets.ANTHROPIC_API_KEY || '' }}
+          # Optional: AI text, only for requested sessions and weekends (see scripts/ai-requests.ts).
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          AI_REQUEST: ${{ needs.request.outputs.spec }}
           # Optional: lets the build find highlight videos of older sessions.
           YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
         # Pushes publish quickly (5 minutes is enough for anything new);
         # scheduled runs spend 45 minutes back-filling older sessions.
-        run: npx tsx scripts/build-data.ts --out public/data --budget-minutes ${{ inputs.budget_minutes || (github.event_name == 'schedule' && '45' || '5') }}
+        run: npx tsx scripts/build-data.ts --out public/data --budget-minutes ${{ inputs.budget_minutes || (github.event_name == 'schedule' && '45' || '5') }} ${AI_REQUEST:+--ai-request "$AI_REQUEST"}
 
       - name: Save data branch
         run: |
@@ -108,3 +150,23 @@ jobs:
     steps:
       - id: deployment
         uses: actions/deploy-pages@v4
+
+  # Answer the request issue once the site is live.
+  reply:
+    needs: [request, deploy]
+    if: github.event_name == 'issues' || github.event_name == 'issue_comment'
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          SPEC: ${{ needs.request.outputs.spec }}
+          ISSUE: ${{ github.event.issue.number }}
+          SITE: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}
+        run: |
+          if printf '%s' "$SPEC" | grep -qE '^[0-9]{4}/[0-9]{1,2}/'; then
+            msg="Done ✓ The AI text for this session is live: $SITE/#/$SPEC"
+          else
+            msg="Done ✓ AI is on for this weekend ($SPEC): recaps, reveal copy, commentary and press digests will be written as each qualifying, sprint and race is built. $SITE/#/${SPEC%%/*}"
+          fi
+          gh issue comment "$ISSUE" --repo "$GITHUB_REPOSITORY" --body "$msg"
+          gh issue close "$ISSUE" --repo "$GITHUB_REPOSITORY"

@@ -25,8 +25,6 @@ const ARCHIVE_DAYS = 400;
 /** Sessions keep collecting coverage for this long after they end. */
 const COLLECT_FOR_MS = 5 * 24 * 3600_000;
 const MAX_ARTICLES = 10;
-/** Only sessions this recent get an AI digest. */
-const AI_WINDOW_MS = 30 * 24 * 3600_000;
 
 export interface SessionRef {
   year: number;
@@ -149,7 +147,7 @@ async function writeJson(path: string, data: unknown) {
   await writeFile(path, JSON.stringify(data));
 }
 
-export async function collectPress(out: string, sessions: SessionRef[]): Promise<{ archived: number; sessions: number }> {
+export async function collectPress(out: string, sessions: SessionRef[], aiFor: (s: SessionRef) => boolean): Promise<{ archived: number; sessions: number }> {
   const archivePath = join(out, 'press-archive.json');
   const archive = (await readJson<{ version: number; articles: Article[] }>(archivePath)) ?? { version: PRESS_VERSION, articles: [] };
   const byUrl = new Map(archive.articles.map((a) => [a.url, a]));
@@ -165,7 +163,6 @@ export async function collectPress(out: string, sessions: SessionRef[]): Promise
   await writeJson(archivePath, { version: PRESS_VERSION, articles });
 
   const oldest = articles.length ? Date.parse(articles[articles.length - 1].published) : Date.now();
-  const withAi = !!process.env.ANTHROPIC_API_KEY;
   let updated = 0;
   for (const session of sessions) {
     // only sessions the archive covers, and only while coverage is still coming in (or the file is missing)
@@ -173,7 +170,7 @@ export async function collectPress(out: string, sessions: SessionRef[]): Promise
     const path = join(out, String(session.year), String(session.round), `${session.code}.press.json`);
     const existing = await readJson<SessionPress>(path);
     const recent = Date.now() - session.end < COLLECT_FOR_MS;
-    const aiWanted = withAi && Date.now() - session.end < AI_WINDOW_MS;
+    const aiWanted = aiFor(session);
     if (existing?.version === PRESS_VERSION && !recent && (existing.digest || !aiWanted || !existing.articles.length)) continue;
 
     const matched = matchArticles(session, articles);

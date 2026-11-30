@@ -8,6 +8,7 @@
 import Anthropic from '@anthropic-ai/sdk';
 import type { SessionStory } from '../src/lib/story';
 import { formatTime } from '../src/lib/narrative';
+import { keyMoments, momentKey } from '../src/lib/moments';
 
 const client = new Anthropic();
 
@@ -83,7 +84,13 @@ how much overtaking, strategy variety).
 lines: one entry for every car number listed, max 20 words each, about that
 driver's own session and result. They are revealed one at a time from the back
 of the field, so never mention any other driver by name, nor anyone else's
-position or result.`;
+position or result.
+
+If key moments are listed, also return "commentary": {"<moment id>": string},
+one entry per moment id, max 22 words each, written like live TV commentary in
+the present tense AT THAT MOMENT of the race: describe only what is happening
+then, using the moment's own facts. Never hint at anything that happens later,
+nor at the final result (except for the moment whose type is "finish").`;
 
 function revealFacts(story: SessionStory): string {
   const byNumber = new Map(story.drivers.map((d) => [d.number, d]));
@@ -110,10 +117,15 @@ function revealFacts(story: SessionStory): string {
     if (del) bits.push(`${del} lap times deleted for track limits`);
     lines.push(`  ${bits.join('; ')}`);
   }
+  const moments = keyMoments(story);
+  if (moments.length) {
+    lines.push('', 'Key moments (id | lap | type | what happened):');
+    for (const m of moments) lines.push(`  ${momentKey(m)} | lap ${m.lap} | ${m.type} | ${m.title}${m.detail ? ` (${m.detail})` : ''}`);
+  }
   return lines.join('\n');
 }
 
-export async function aiReveal(story: SessionStory): Promise<{ teaser: string; lines: Record<string, string> } | null> {
+export async function aiReveal(story: SessionStory): Promise<{ teaser: string; lines: Record<string, string>; commentary?: Record<string, string> } | null> {
   const response = await client.beta.messages.create({
     model: 'claude-opus-5-5',
     max_tokens: 8000,
@@ -130,11 +142,14 @@ export async function aiReveal(story: SessionStory): Promise<{ teaser: string; l
     .join('');
   const json = text.slice(text.indexOf('{'), text.lastIndexOf('}') + 1);
   try {
-    const parsed = JSON.parse(json) as { teaser?: unknown; lines?: unknown };
+    const parsed = JSON.parse(json) as { teaser?: unknown; lines?: unknown; commentary?: unknown };
     if (typeof parsed.teaser !== 'string' || !parsed.lines || typeof parsed.lines !== 'object') return null;
     const lines: Record<string, string> = {};
     for (const [k, v] of Object.entries(parsed.lines as Record<string, unknown>)) if (typeof v === 'string' && v.trim()) lines[k.replace(/^#/, '')] = v.trim();
-    return checkSpoilers(story, { teaser: parsed.teaser.trim(), lines });
+    const commentary: Record<string, string> = {};
+    if (parsed.commentary && typeof parsed.commentary === 'object')
+      for (const [k, v] of Object.entries(parsed.commentary as Record<string, unknown>)) if (typeof v === 'string' && v.trim()) commentary[k] = v.trim();
+    return { ...checkSpoilers(story, { teaser: parsed.teaser.trim(), lines }), ...(story.meta.kind === 'race' ? { commentary } : {}) };
   } catch {
     return null;
   }

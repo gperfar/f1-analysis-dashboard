@@ -1,5 +1,5 @@
-import { useEffect } from 'react';
-import { CssBaseline, Container, ThemeProvider } from '@mui/material';
+import { useEffect, useState } from 'react';
+import { CssBaseline, Container, Snackbar, ThemeProvider } from '@mui/material';
 import TopBar from './components/TopBar';
 import { ErrorBox, Loading } from './components/ui';
 import SeasonPage from './pages/SeasonPage';
@@ -7,8 +7,21 @@ import SessionPage from './pages/SessionPage';
 import { latestSession } from './lib/data';
 import { navigate, useAsync, useRoute } from './hooks';
 import { theme } from './theme';
+import { setOwner } from './lib/owner';
+import { importChallengeFromUrl } from './lib/game';
 
 export default function App() {
+  // a friend's challenge link: store their picks, tell the user, clean the URL
+  const [challenge, setChallenge] = useState<string | null>(null);
+  useEffect(() => {
+    const check = () => {
+      const c = importChallengeFromUrl();
+      if (c) setChallenge(`${c.name}'s picks are in. Make yours, then reveal to see who wins.`);
+    };
+    check();
+    window.addEventListener('hashchange', check);
+    return () => window.removeEventListener('hashchange', check);
+  }, []);
   const route = useRoute();
   return (
     <ThemeProvider theme={theme}>
@@ -16,13 +29,17 @@ export default function App() {
       <TopBar route={route} />
       {route.page === 'latest' && <Latest />}
       {route.page === 'season' && <SeasonPage year={route.year} />}
+      <Snackbar open={!!challenge} autoHideDuration={7000} onClose={() => setChallenge(null)} message={challenge} anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }} />
       {route.page === 'session' && <SessionPage key={`${route.year}/${route.round}/${route.code}`} year={route.year} round={route.round} code={route.code} tab={route.tab} />}
     </ThemeProvider>
   );
 }
 
-/** The home page is the most recent session's story. */
+/** The home page is the most recent session's story. (#/owner turns on owner mode first.) */
 function Latest() {
+  useEffect(() => {
+    if (/^#\/?owner\/?$/.test(window.location.hash)) setOwner(true);
+  }, []);
   const latest = useAsync(latestSession, 'latest');
   useEffect(() => {
     if (latest.data) navigate({ page: 'session', ...latest.data }, true);

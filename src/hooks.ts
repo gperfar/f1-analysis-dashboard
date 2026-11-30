@@ -14,7 +14,8 @@ export type Route =
   | { page: 'session'; year: number; round: number; code: string; tab?: string };
 
 export function parseRoute(hash: string): Route {
-  const parts = hash.replace(/^#\/?/, '').split('/').filter(Boolean);
+  // anything after '?' (e.g. a challenge link's ?c=...) isn't part of the route
+  const parts = hash.replace(/^#\/?/, '').split('?')[0].split('/').filter(Boolean);
   const [year, round, code, tab] = parts;
   if (year && /^\d{4}$/.test(year)) {
     if (round && /^\d+$/.test(round)) return { page: 'session', year: +year, round: +round, code: (code ?? 'R').toUpperCase(), ...(tab ? { tab: tab.toLowerCase() } : {}) };

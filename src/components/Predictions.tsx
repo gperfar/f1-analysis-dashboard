@@ -1,0 +1,281 @@
+/**
+ * Prediction game UI: the picks panel on the spoiler screen, the score
+ * card after the reveal, and the league table on the season page.
+ */
+import { useState } from 'react';
+import { Box, Button, Chip, MenuItem, Paper, Select, Stack, TextField, ToggleButton, ToggleButtonGroup, Typography } from '@mui/material';
+import type { SessionStory } from '../lib/story';
+import { callsFor, challengeLink, Picks, savePicks, score, setPlayerName, useGame } from '../lib/game';
+import { isHidden, isRevealed, sessionId } from '../lib/spoilers';
+import { loadStory } from '../lib/data';
+import { useAsync } from '../hooks';
+import type { SeasonStory } from '../lib/story';
+import { colors } from '../theme';
+
+/** Make (or edit) your picks for a hidden session, and share them as a challenge. */
+export function PicksPanel({ story }: { story: SessionStory }) {
+  const { year, round, code, kind, dateStart } = story.meta;
+  const id = sessionId(year, round, code);
+  const { mine, friends, name } = useGame();
+  const saved = mine[id];
+  const [editing, setEditing] = useState(!saved);
+  const [draft, setDraft] = useState<Picks>(saved ?? { top: [null, null, null], calls: {}, at: '' });
+  const [nameDraft, setNameDraft] = useState(name);
+  const [shareState, setShareState] = useState<'idle' | 'name' | 'copied'>('idle');
+  const calls = callsFor(story);
+  const drivers = new Map(story.drivers.map((d) => [d.number, d]));
+  // In a race, list drivers in grid order, but only once its qualifying has been revealed.
+  const gridKnown = kind === 'race' && !isHidden(year, round, 'Q', dateStart);
+  const options = [...story.drivers].sort((a, b) => {
+    if (gridKnown) {
+      const ga = story.classification.find((r) => r.driver === a.number)?.grid ?? 99;
+      const gb = story.classification.find((r) => r.driver === b.number)?.grid ?? 99;
+      return ga - gb;
+    }
+    return a.team.localeCompare(b.team) || a.name.localeCompare(b.name);
+  });
+  const rivals = Object.entries(friends).filter(([, s]) => s[id]).map(([n]) => n);
+  const label = kind === 'race' ? 'Podium' : 'Top three';
+
+  const share = async (who: string) => {
+    const link = challengeLink(id, who, saved!);
+    const text = `My ${story.meta.event} ${story.meta.name.toLowerCase()} picks are in. Make yours, no spoilers:`;
+    try {
+      if (navigator.share) await navigator.share({ title: 'F1 prediction challenge', text, url: link });
+      else {
+        await navigator.clipboard.writeText(`${text} ${link}`);
+        setShareState('copied');
+      }
+    } catch {
+      // share sheet dismissed
+    }
+  };
+
+  return (
+    <Paper variant="outlined" sx={{ mt: 3, p: 2, bgcolor: 'rgba(255,255,255,0.02)' }}>
+      <Typography variant="overline" sx={{ color: colors.accent }}>
+        🎯 Prediction game
+      </Typography>
+      {rivals.length > 0 && (
+        <Typography variant="body2" sx={{ mb: 1 }}>
+          {rivals.join(' and ')} {rivals.length > 1 ? 'have' : 'has'} made their picks. {saved ? "You're in too: reveal to see who wins." : 'Make yours, then reveal to see who wins.'}
+        </Typography>
+      )}
+      {editing ? (
+        <>
+          <Typography variant="body2" sx={{ color: colors.muted, mb: 1.5 }}>
+            Pick the {label.toLowerCase()} and answer the calls. Exact spot {10} pts, right driver wrong spot 5, each call 3.
+            {kind === 'race' && !gridKnown && ' (Drivers are listed by team; reveal the qualifying first to see the grid.)'}
+          </Typography>
+          <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} sx={{ mb: 1.5 }}>
+            {[0, 1, 2].map((i) => (
+              <Select
+                key={i}
+                size="small"
+                displayEmpty
+                value={draft.top[i] ?? ''}
+                onChange={(e) => {
+                  const raw = e.target.value as number | string;
+                  const pick = raw === '' ? null : Number(raw);
+                  // a driver can only be picked once: picking them again moves them
+                  setDraft((d) => ({ ...d, top: d.top.map((x, j) => (j === i ? pick : x === pick ? null : x)) }));
+                }}
+                sx={{ minWidth: 170 }}
+                renderValue={(v: number | string) => (v === '' ? <span style={{ color: colors.muted }}>P{i + 1}</span> : `P${i + 1} · ${drivers.get(v as number)?.name ?? v}`)}
+              >
+                {options.map((d) => (
+                  <MenuItem key={d.number} value={d.number}>
+                    <Box sx={{ width: 4, height: 14, bgcolor: d.color, mr: 1, borderRadius: 1 }} />
+                    {gridKnown ? `P${story.classification.find((r) => r.driver === d.number)?.grid ?? '?'} · ` : ''}
+                    {d.name}
+                    <Typography component="span" variant="caption" sx={{ color: colors.muted, ml: 1 }}>
+                      {d.team}
+                    </Typography>
+                  </MenuItem>
+                ))}
+              </Select>
+            ))}
+          </Stack>
+          <Stack spacing={0.75}>
+            {calls.map((c) => (
+              <Stack key={c.id} direction="row" alignItems="center" spacing={1.5}>
+                <ToggleButtonGroup size="small" exclusive value={draft.calls[c.id] ?? null} onChange={(_, v) => setDraft((d) => ({ ...d, calls: { ...d.calls, [c.id]: v } }))}>
+                  <ToggleButton value={true} sx={{ px: 1.5 }}>Yes</ToggleButton>
+                  <ToggleButton value={false} sx={{ px: 1.5 }}>No</ToggleButton>
+                </ToggleButtonGroup>
+                <Typography variant="body2">{c.question}</Typography>
+              </Stack>
+            ))}
+          </Stack>
+          <Button
+            variant="contained"
+            sx={{ mt: 2 }}
+            disabled={draft.top.every((x) => x == null)}
+            onClick={() => {
+              savePicks(id, { ...draft, at: new Date().toISOString() });
+              setEditing(false);
+            }}
+          >
+            Lock in my picks 🔒
+          </Button>
+        </>
+      ) : (
+        saved && (
+          <>
+            <Stack direction="row" spacing={0.75} sx={{ flexWrap: 'wrap', rowGap: 0.75 }}>
+              {saved.top.map((d, i) => (
+                <Chip key={i} size="small" label={`P${i + 1} ${d == null ? '–' : drivers.get(d)?.code ?? d}`} sx={{ border: `1px solid ${d == null ? colors.border : drivers.get(d)?.color}` }} variant="outlined" />
+              ))}
+              {calls.map((c) => saved.calls[c.id] != null && <Chip key={c.id} size="small" variant="outlined" label={`${c.question.replace(/\?$/, '')}: ${saved.calls[c.id] ? 'yes' : 'no'}`} />)}
+            </Stack>
+            <Stack direction="row" spacing={1} alignItems="center" sx={{ mt: 1.5, flexWrap: 'wrap', rowGap: 1 }}>
+              <Button size="small" variant="outlined" color="inherit" onClick={() => setEditing(true)}>
+                Change picks
+              </Button>
+              {shareState === 'name' ? (
+                <>
+                  <TextField size="small" placeholder="Your name" value={nameDraft} onChange={(e) => setNameDraft(e.target.value)} sx={{ width: 150 }} />
+                  <Button
+                    size="small"
+                    variant="contained"
+                    disabled={!nameDraft.trim()}
+                    onClick={() => {
+                      setPlayerName(nameDraft);
+                      setShareState('idle');
+                      share(nameDraft.trim());
+                    }}
+                  >
+                    Share
+                  </Button>
+                </>
+              ) : (
+                <Button size="small" variant="contained" onClick={() => (name ? share(name) : setShareState('name'))}>
+                  Challenge friends
+                </Button>
+              )}
+              {shareState === 'copied' && (
+                <Typography variant="body2" sx={{ color: colors.muted }}>
+                  Link copied. Paste it in your group chat.
+                </Typography>
+              )}
+            </Stack>
+          </>
+        )
+      )}
+    </Paper>
+  );
+}
+
+/** Scores for a revealed session: yours and every friend whose link you opened. */
+export function SessionScores({ story }: { story: SessionStory }) {
+  const { year, round, code } = story.meta;
+  const id = sessionId(year, round, code);
+  const { mine, friends, name } = useGame();
+  const players = [
+    ...(mine[id] ? [{ who: name || 'You', me: true, picks: mine[id] }] : []),
+    ...Object.entries(friends).filter(([, s]) => s[id]).map(([who, s]) => ({ who, me: false, picks: s[id] })),
+  ]
+    .map((p) => ({ ...p, score: score(story, p.picks) }))
+    .sort((a, b) => b.score.total - a.score.total);
+  if (!players.length) return null;
+  return (
+    <Paper variant="outlined" sx={{ mt: 2, p: 2 }}>
+      <Typography variant="overline" sx={{ color: colors.accent }}>
+        🎯 Your predictions
+      </Typography>
+      {players.map((p, i) => (
+        <Box key={p.who} sx={{ py: 0.75, borderTop: i ? `1px solid ${colors.border}` : 'none' }}>
+          <Stack direction="row" alignItems="baseline" spacing={1}>
+            <Typography sx={{ fontWeight: 800, flex: 1 }}>
+              {i === 0 && players.length > 1 && players[0].score.total > players[1].score.total ? '🏆 ' : ''}
+              {p.who}
+            </Typography>
+            <Typography sx={{ fontWeight: 800, fontVariantNumeric: 'tabular-nums' }}>
+              {p.score.total}
+              <Typography component="span" variant="body2" sx={{ color: colors.muted }}>
+                /{p.score.max}
+              </Typography>
+            </Typography>
+          </Stack>
+          <Stack direction="row" spacing={0.5} sx={{ flexWrap: 'wrap', rowGap: 0.5, mt: 0.5 }}>
+            {p.score.items.map((it) => (
+              <Chip key={it.label} size="small" label={`${it.points > 0 ? '✓' : '✗'} ${it.label.replace(/\?$/, '')}${it.points ? ` +${it.points}` : ''}`} sx={{ fontSize: 11, bgcolor: it.points === it.max ? 'rgba(105,219,124,0.15)' : it.points ? 'rgba(245,197,24,0.12)' : 'transparent' }} variant="outlined" />
+            ))}
+          </Stack>
+        </Box>
+      ))}
+    </Paper>
+  );
+}
+
+/**
+ * The league: everyone whose picks are on this device (you, plus friends whose
+ * challenge links you opened), scored on every session of the season that's
+ * no longer hidden here.
+ */
+export function League({ season }: { season: SeasonStory }) {
+  const { mine, friends, name } = useGame();
+  const prefix = `${season.year}/`;
+  const players: { who: string; me: boolean; picks: Record<string, Picks> }[] = [
+    { who: name || 'You', me: true, picks: mine },
+    ...Object.entries(friends).map(([who, p]) => ({ who, me: false, picks: p })),
+  ];
+  const end = (id: string) => {
+    const [, round, code] = id.split('/');
+    return season.events.find((e) => e.round === Number(round))?.sessions.find((x) => x.code === code)?.dateEnd ?? null;
+  };
+  const ids = [...new Set(players.flatMap((p) => Object.keys(p.picks)))]
+    .filter((id) => id.startsWith(prefix))
+    .filter((id) => {
+      const [y, r, c] = id.split('/');
+      return isRevealed(id) || !isHidden(Number(y), Number(r), c, end(id));
+    })
+    .sort();
+  const stories = useAsync(
+    () =>
+      Promise.all(
+        ids.map((id) => {
+          const [y, r, c] = id.split('/');
+          return loadStory(Number(y), Number(r), c).catch(() => null);
+        })
+      ),
+    `league:${ids.join(',')}`
+  );
+  if (!ids.length) return null;
+  const rows = players
+    .map((p) => {
+      let total = 0;
+      let played = 0;
+      let best = 0;
+      ids.forEach((id, i) => {
+        const story = stories.data?.[i];
+        if (!story || !p.picks[id]) return;
+        const s = score(story, p.picks[id]).total;
+        total += s;
+        played++;
+        best = Math.max(best, s);
+      });
+      return { ...p, total, played, best };
+    })
+    .filter((p) => p.played)
+    .sort((a, b) => b.total - a.total);
+  return (
+    <Paper sx={{ p: { xs: 1.5, md: 2.5 } }}>
+      <Typography variant="h6">🎯 Prediction league</Typography>
+      <Typography variant="body2" sx={{ color: colors.muted, mb: 1 }}>
+        You and every friend whose challenge link you've opened, on {ids.length} session{ids.length === 1 ? '' : 's'}. Swap links in your group chat and everyone's table matches.
+      </Typography>
+      {stories.loading && <Typography variant="body2">Scoring…</Typography>}
+      {rows.map((r, i) => (
+        <Stack key={r.who} direction="row" spacing={1.5} alignItems="center" sx={{ py: 0.75, borderTop: `1px solid ${colors.border}`, fontVariantNumeric: 'tabular-nums' }}>
+          <Typography sx={{ width: 24, fontWeight: 800, color: colors.muted }}>{i === 0 && rows.length > 1 && rows[0].total > rows[1].total ? '🏆' : i + 1}</Typography>
+          <Typography sx={{ flex: 1, fontWeight: r.me ? 800 : 600 }}>{r.who}</Typography>
+          <Typography variant="body2" sx={{ color: colors.muted }}>
+            {r.played} played · best {r.best}
+          </Typography>
+          <Typography sx={{ fontWeight: 800, width: 48, textAlign: 'right' }}>{r.total}</Typography>
+        </Stack>
+      ))}
+    </Paper>
+  );
+}

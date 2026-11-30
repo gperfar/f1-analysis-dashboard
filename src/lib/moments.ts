@@ -17,6 +17,9 @@ export interface Moment {
   drivers: number[];
 }
 
+/** Stable id of a moment, used to attach AI commentary to it. */
+export const momentKey = (m: Moment) => `${m.lap}:${m.type}:${m.drivers.join('-')}`;
+
 /** Lower = more important; used to trim the list. */
 const priority: Record<MomentType, number> = {
   start: 0, finish: 0, red: 1, lead: 2, sc: 3, retirement: 4, penalty: 5, weather: 5, vsc: 6, pass: 7, fastest: 8,

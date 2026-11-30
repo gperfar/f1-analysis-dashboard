@@ -7,6 +7,7 @@ import type { SeasonStory } from '../lib/story';
 import { focusOpacity, useAsync, useFocus } from '../hooks';
 import { colors } from '../theme';
 import { useSpoilers } from '../lib/spoilers';
+import { League } from '../components/Predictions';
 
 export default function SeasonPage({ year }: { year: number }) {
   const season = useAsync(() => loadSeason(year), `season-${year}`);
@@ -95,6 +96,10 @@ function SeasonContent({ season: full }: { season: SeasonStory }) {
       )}
 
       <Hub season={season} hiddenRounds={hiddenRounds} />
+
+      <Box sx={{ mt: 2 }}>
+        <League season={full} />
+      </Box>
 
       {season.standings.labels.length > 0 && (
         <Chapter id="championship" title="Championship" takeaway="Points after every race and sprint. Click a driver in the legend to hide them; double-click to isolate.">

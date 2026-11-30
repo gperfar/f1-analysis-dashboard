@@ -10,9 +10,10 @@
  *   {year}/{round}/{CODE}.telemetry.json   (races, sprints, qualifying)
  *
  * Existing files are kept, so each run only adds what's new; newest sessions
- * are built first. With ANTHROPIC_API_KEY set, race/sprint/qualifying stories
- * from the last 30 days also get an AI-written recap (see ai-summary.ts);
- * older sessions keep the rule-based summary, so back-filling costs nothing.
+ * are built first. AI text (see ai-summary.ts) is only written for sessions
+ * or weekends someone asked for (see ai-requests.ts), and only when
+ * ANTHROPIC_API_KEY is set: --ai-request 2026/22/R or --ai-request 2026/23
+ * adds a request.
  */
 
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
@@ -24,6 +25,7 @@ import { fsStore } from './fs-store';
 import { aiReveal, aiSummary } from './ai-summary';
 import { collectVideos } from './videos';
 import { collectPress, SessionRef } from './press';
+import { aiAllowed, loadRequests } from './ai-requests';
 import type { EventRef } from '../src/lib/videos';
 
 const args = new Map<string, string>();
@@ -46,8 +48,6 @@ const TELEMETRY_CODES = new Set(['R', 'S', 'Q', 'SQ']);
 const ENERGY_CODES = new Set(['R', 'S']);
 const started = Date.now();
 const withAi = !!process.env.ANTHROPIC_API_KEY;
-/** Only sessions this recent get AI text (recaps here, digests in press.ts). */
-const AI_WINDOW_MS = 30 * 24 * 3600_000;
 
 setResponseStore(fsStore(CACHE));
 
@@ -67,7 +67,9 @@ async function writeJson(path: string, data: unknown) {
 const outOfTime = () => Date.now() - started > BUDGET_MS;
 
 async function main() {
-  console.log(`Building data into ${OUT} for ${YEARS.join(', ')} (budget ${BUDGET_MS / 60_000} min, AI recaps ${withAi ? 'on' : 'off'})`);
+  const requests = await loadRequests(OUT, args.get('ai-request'));
+  const aiFor = (year: number, round: number, code: string) => withAi && kindOf(code) !== 'practice' && aiAllowed(requests, year, round, code);
+  console.log(`Building data into ${OUT} for ${YEARS.join(', ')} (budget ${BUDGET_MS / 60_000} min; AI ${withAi ? `on request: ${requests.sessions.length} sessions, ${requests.weekends.length} weekends` : 'off (no key)'})`);
   const todo: { year: number; round: number; code: string; end: number }[] = [];
   const events: EventRef[] = [];
   const sessionRefs: SessionRef[] = [];
@@ -98,7 +100,9 @@ async function main() {
     }
   }
 
-  todo.sort((a, b) => b.end - a.end); // newest first
+  // newest first, but sessions with an AI request go first of all
+  const requested = (s: { year: number; round: number; code: string }) => (aiFor(s.year, s.round, s.code) ? 1 : 0);
+  todo.sort((a, b) => requested(b) - requested(a) || b.end - a.end);
 
   // Official highlight videos (cheap: one feed request, plus searches if YOUTUBE_API_KEY is set)
   try {
@@ -110,7 +114,7 @@ async function main() {
 
   // Press coverage from outlets' RSS feeds (headlines, teasers and links)
   try {
-    const press = await collectPress(OUT, sessionRefs);
+    const press = await collectPress(OUT, sessionRefs, (s) => aiFor(s.year, s.round, s.code));
     console.log(`✓ press: ${press.archived} articles archived, ${press.sessions} sessions updated`);
   } catch (e) {
     console.warn(`✗ press: ${(e as Error).message}`);
@@ -129,8 +133,9 @@ async function main() {
     try {
       let story = await readJson<SessionStory>(`${base}.json`);
       const needsStory = !story || story.version !== STORY_VERSION;
-      const wantsAi = withAi && kindOf(s.code) !== 'practice' && Date.now() - s.end < AI_WINDOW_MS;
-      const needsAi = wantsAi && (!story?.aiSummary || !story?.reveal);
+      const wantsAi = aiFor(s.year, s.round, s.code);
+      const needsCommentary = kindOf(s.code) === 'race' && !story?.reveal?.commentary;
+      const needsAi = wantsAi && (!story?.aiSummary || !story?.reveal || needsCommentary);
       const needsTelemetry =
         TELEMETRY_CODES.has(s.code) && (await readJson<{ version: number }>(`${base}.telemetry.json`))?.version !== TELEMETRY_VERSION;
 
@@ -161,11 +166,11 @@ async function main() {
             console.warn(`  AI recap failed for ${label}: ${(e as Error).message}`);
           }
         }
-        if (!story.reveal) {
+        if (!story.reveal || (kindOf(s.code) === 'race' && !story.reveal.commentary)) {
           try {
             const reveal = await aiReveal(story);
             // an empty reveal marks it as tried, so a bad answer isn't paid for again on every run
-            story.reveal = reveal ?? { teaser: '', lines: {} };
+            story.reveal = reveal ?? { teaser: '', lines: {}, commentary: {} };
           } catch (e) {
             console.warn(`  AI reveal failed for ${label}: ${(e as Error).message}`);
           }

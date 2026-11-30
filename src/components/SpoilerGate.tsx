@@ -8,9 +8,15 @@ import { Avatar, Box, Button, Chip, Paper, Stack, Switch, Typography } from '@mu
 import { keyframes } from '@mui/system';
 import type { DriverRef, SessionStory } from '../lib/story';
 import { revealSteps, watchability } from '../lib/reveal';
-import { isReplaying, readProgress, revealSession, saveProgress, sessionId } from '../lib/spoilers';
+import { isReplaying, readProgress, replayMode, revealSession, saveProgress, sessionId } from '../lib/spoilers';
+import { lazy, Suspense } from 'react';
+import PlayCircleIcon from '@mui/icons-material/PlayCircle';
+
+const RaceUnfold = lazy(() => import('./RaceUnfold'));
 import { colors } from '../theme';
 import { contrastText } from './ui';
+import { PicksPanel, SessionScores } from './Predictions';
+import { useGame } from '../lib/game';
 
 const slideIn = keyframes`from { opacity: 0; transform: translateY(14px) scale(0.98); } to { opacity: 1; transform: none; }`;
 const pulse = keyframes`0%, 100% { opacity: 0.35; } 50% { opacity: 1; }`;
@@ -26,18 +32,28 @@ interface Props {
 export default function SpoilerGate({ story, onRevealed }: Props) {
   const { year, round, code } = story.meta;
   const id = sessionId(year, round, code);
-  // a replay goes straight into the countdown
-  const [started, setStarted] = useState(() => readProgress(id) > 0 || isReplaying(id));
+  // a replay goes straight into the countdown (or Watch it unfold)
+  const [mode, setMode] = useState<'teaser' | 'reveal' | 'unfold'>(() => (isReplaying(id) ? replayMode(id) : readProgress(id) > 0 ? 'reveal' : 'teaser'));
   const reveal = (tab?: string) => {
     revealSession(id);
     onRevealed(tab);
   };
-  return started ? <RevealShow story={story} id={id} onDone={reveal} /> : <Teaser story={story} onStart={() => setStarted(true)} onShowAll={() => reveal()} />;
+  if (mode === 'unfold')
+    return (
+      <Suspense fallback={null}>
+        <RaceUnfold story={story} onDone={reveal} />
+      </Suspense>
+    );
+  return mode === 'reveal' ? (
+    <RevealShow story={story} id={id} onDone={reveal} />
+  ) : (
+    <Teaser story={story} onStart={() => setMode('reveal')} onUnfold={story.meta.kind === 'race' && story.circuit ? () => setMode('unfold') : undefined} onShowAll={() => reveal()} />
+  );
 }
 
 // -- teaser ------------------------------------------------------------------------------
 
-function Teaser({ story, onStart, onShowAll }: { story: SessionStory; onStart: () => void; onShowAll: () => void }) {
+function Teaser({ story, onStart, onUnfold, onShowAll }: { story: SessionStory; onStart: () => void; onUnfold?: () => void; onShowAll: () => void }) {
   const w = useMemo(() => watchability(story), [story]);
   const race = story.meta.kind === 'race';
   const ring = `conic-gradient(${colors.accent} ${w.score * 36}deg, ${colors.border} 0deg)`;
@@ -72,8 +88,14 @@ function Teaser({ story, onStart, onShowAll }: { story: SessionStory; onStart: (
         </Box>
       </Stack>
       <Typography sx={{ mt: 2.5, fontSize: 18, lineHeight: 1.6, maxWidth: 760 }}>{story.reveal?.teaser || fallbackTeaser}</Typography>
+      <PicksPanel story={story} />
       <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} sx={{ mt: 3 }}>
-        <Button variant="contained" size="large" onClick={onStart}>
+        {onUnfold && (
+          <Button variant="contained" size="large" startIcon={<PlayCircleIcon />} onClick={onUnfold}>
+            Watch it unfold
+          </Button>
+        )}
+        <Button variant={onUnfold ? 'outlined' : 'contained'} size="large" color={onUnfold ? 'inherit' : 'primary'} onClick={onStart}>
           {race ? 'Reveal the result, back to front' : 'Reveal the grid, Q1 to pole'}
         </Button>
         <Button variant="outlined" size="large" color="inherit" onClick={onShowAll}>
@@ -91,6 +113,7 @@ function Teaser({ story, onStart, onShowAll }: { story: SessionStory; onStart: (
 
 function RevealShow({ story, id, onDone }: { story: SessionStory; id: string; onDone: (tab?: string) => void }) {
   const steps = useMemo(() => revealSteps(story), [story]);
+  const myPick = useGame().mine[id];
   const drivers = useMemo(() => new Map(story.drivers.map((d) => [d.number, d])), [story]);
   // `shown` steps are revealed; the next one may be in its suspense phase
   const [shown, setShown] = useState(() => Math.min(readProgress(id), steps.length));
@@ -164,7 +187,7 @@ function RevealShow({ story, id, onDone }: { story: SessionStory; id: string; on
             </Typography>
           </Box>
         ) : current ? (
-          <Spotlight key={shown} step={current} driver={drivers.get(current.row.driver)} race={race} />
+          <Spotlight key={shown} step={current} driver={drivers.get(current.row.driver)} race={race} picked={myPick?.top.indexOf(current.row.driver) ?? -1} />
         ) : (
           <Box sx={{ py: 5 }}>
             <Typography sx={{ fontSize: 20, lineHeight: 1.5, maxWidth: 520 }}>
@@ -211,6 +234,7 @@ function RevealShow({ story, id, onDone }: { story: SessionStory; id: string; on
             </>
           )}
         </Stack>
+        {done && <SessionScores story={story} />}
       </Paper>
 
       {/* Tower */}
@@ -233,6 +257,7 @@ function RevealShow({ story, id, onDone }: { story: SessionStory; id: string; on
                   <Typography variant="body2" sx={{ fontWeight: 700, flex: 1 }}>
                     {d?.name ?? s.row.driver}
                   </Typography>
+                  <PickBadge picks={myPick?.top} driver={s.row.driver} position={race && s.row.status !== 'Finished' ? null : s.row.position} />
                   <Typography variant="caption" sx={{ color: colors.muted }}>
                     {s.detail.split(' · ')[0]}
                   </Typography>
@@ -250,7 +275,7 @@ function RevealShow({ story, id, onDone }: { story: SessionStory; id: string; on
   );
 }
 
-function Spotlight({ step, driver, race }: { step: ReturnType<typeof revealSteps>[number]; driver?: DriverRef; race: boolean }) {
+function Spotlight({ step, driver, race, picked }: { step: ReturnType<typeof revealSteps>[number]; driver?: DriverRef; race: boolean; picked: number }) {
   const big = step.finale;
   const pos = race && step.row.status !== 'Finished' ? step.row.status : `P${step.row.position}`;
   return (
@@ -268,6 +293,11 @@ function Spotlight({ step, driver, race }: { step: ReturnType<typeof revealSteps
         </Box>
       </Stack>
       <Typography sx={{ mt: 2, fontSize: 18, lineHeight: 1.5 }}>{step.line}</Typography>
+      {picked >= 0 && (
+        <Typography sx={{ mt: 1, fontWeight: 700, color: step.row.position === picked + 1 && step.row.status === 'Finished' ? '#69db7c' : step.row.position && step.row.position <= 3 && step.row.status === 'Finished' ? '#f5c518' : '#ff8787' }}>
+          {step.row.position === picked + 1 && step.row.status === 'Finished' ? `🎯 You called it! P${picked + 1}, +10` : step.row.position && step.row.position <= 3 && step.row.status === 'Finished' ? `🎯 On the podium but you had them P${picked + 1}: +5` : `🎺 You had them P${picked + 1}…`}
+        </Typography>
+      )}
       <Typography variant="body2" sx={{ color: colors.muted, mt: 0.5, fontVariantNumeric: 'tabular-nums' }}>
         {step.detail}
       </Typography>
@@ -286,5 +316,16 @@ function Confetti({ colors: palette }: { colors: string[] }) {
         <Box key={i} sx={{ position: 'absolute', top: -10, left: `${p.left}%`, width: p.size, height: p.size * 0.45, bgcolor: p.color, borderRadius: 0.5, animation: `${fall} ${p.duration}s ${p.delay}s ease-in forwards`, opacity: 0 }} />
       ))}
     </Box>
+  );
+}
+
+/** A small 🎯 next to drivers you picked, coloured by how the pick went. */
+function PickBadge({ picks, driver, position }: { picks?: (number | null)[]; driver: number; position: number | null }) {
+  const i = picks?.indexOf(driver) ?? -1;
+  if (i < 0) return null;
+  const exact = position === i + 1;
+  const close = position != null && position <= 3;
+  return (
+    <Chip size="small" label={`🎯 P${i + 1}${exact ? ' +10' : close ? ' +5' : ''}`} sx={{ height: 18, fontSize: 10, bgcolor: exact ? 'rgba(105,219,124,0.2)' : close ? 'rgba(245,197,24,0.18)' : 'rgba(255,135,135,0.15)' }} />
   );
 }

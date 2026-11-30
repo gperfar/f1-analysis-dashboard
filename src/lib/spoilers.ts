@@ -56,8 +56,13 @@ export function revealSession(id: string) {
   emit();
 }
 
+/** How a replayed session should open: the countdown or Watch it unfold. */
+const MODE_BY_SESSION_KEY = 'f1:replay-mode';
+export const replayMode = (id: string): 'reveal' | 'unfold' => read<Record<string, 'reveal' | 'unfold'>>(MODE_BY_SESSION_KEY, {})[id] ?? 'reveal';
+
 /** Hide a session again and start its reveal from the beginning. */
-export function replayReveal(id: string) {
+export function replayReveal(id: string, mode: 'reveal' | 'unfold' = 'reveal') {
+  write(MODE_BY_SESSION_KEY, { ...read<Record<string, string>>(MODE_BY_SESSION_KEY, {}), [id]: mode });
   revealed.delete(id);
   write(REVEALED_KEY, [...revealed]);
   replaying.add(id);
@@ -67,6 +72,7 @@ export function replayReveal(id: string) {
 }
 
 export const isReplaying = (id: string) => replaying.has(id);
+export const isRevealed = (id: string) => revealed.has(id);
 
 /** Whether a session's results should be hidden right now. */
 export function isHidden(year: number, round: number, code: string, dateEnd: string | null | undefined): boolean {
