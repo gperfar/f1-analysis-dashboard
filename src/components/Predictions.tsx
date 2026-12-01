@@ -52,7 +52,7 @@ export function PicksPanel({ story }: { story: SessionStory }) {
   };
 
   return (
-    <Paper variant="outlined" sx={{ mt: 3, p: 2, bgcolor: 'rgba(255,255,255,0.02)' }}>
+    <Paper id="picks" variant="outlined" sx={{ mt: 3, p: 2, bgcolor: 'rgba(255,255,255,0.02)', scrollMarginTop: 120 }}>
       <Typography variant="overline" sx={{ color: colors.accent }}>
         🎯 Prediction game
       </Typography>

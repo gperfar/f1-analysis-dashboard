@@ -112,6 +112,10 @@ jobs:
           # Optional: AI text, only for requested sessions and weekends (see scripts/ai-requests.ts).
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           AI_REQUEST: ${{ needs.request.outputs.spec }}
+          # Optional: "ready to reveal" emails through Gmail (see scripts/email.ts).
+          GMAIL_USER: ${{ secrets.GMAIL_USER }}
+          GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
+          EMAIL_TO: ${{ secrets.EMAIL_TO }}
           # Optional: lets the build find highlight videos of older sessions.
           YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
         # Pushes publish quickly (5 minutes is enough for anything new);

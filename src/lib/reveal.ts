@@ -66,6 +66,15 @@ export function watchability(story: SessionStory): Watchability {
   return { score: final, verdict, reasons };
 }
 
+/** The spoiler-free teaser: the AI one if written, otherwise one built from the reasons. */
+export function teaserText(story: SessionStory, w: Watchability = watchability(story)): string {
+  if (story.reveal?.teaser) return story.reveal.teaser;
+  const why = w.reasons.length ? `: ${w.reasons.slice(0, 3).join(', ').toLowerCase()}` : '';
+  return story.meta.kind === 'race'
+    ? `${story.meta.totalLaps ? `${story.meta.totalLaps} laps` : 'The race'} at ${story.meta.location}${why}.`
+    : `${story.meta.name} at ${story.meta.location}${why}.`;
+}
+
 // -- reveal steps -------------------------------------------------------------------------
 
 export interface RevealStep {

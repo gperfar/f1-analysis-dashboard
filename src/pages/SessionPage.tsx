@@ -55,11 +55,23 @@ function SpoilerAware({ story, tab }: { story: SessionStory; tab?: string }) {
   const id = sessionId(year, round, code);
   // a friend's challenge you haven't answered keeps the result hidden, whatever its age
   const challenged = SPOILER_CODES.has(code) && !isRevealed(id) && Object.values(game.friends).some((s) => s[id]);
+  // links from the email: ?mode=reveal | unfold | picks. A session you've already revealed replays in that mode.
+  useEffect(() => {
+    const mode = new URLSearchParams(window.location.hash.split('?')[1] ?? '').get('mode');
+    if (!mode) return;
+    window.history.replaceState(null, '', window.location.hash.split('?')[0]);
+    if ((mode === 'reveal' || mode === 'unfold') && SPOILER_CODES.has(code) && !spoilers.isHidden(year, round, code, dateEnd)) spoilers.replay(id, mode);
+    else if (mode === 'reveal' || mode === 'unfold') setStartMode(mode);
+    else if (mode === 'picks') setTimeout(() => document.getElementById('picks')?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 400);
+  }, [id]); // eslint-disable-line react-hooks/exhaustive-deps
+  const [startMode, setStartMode] = useState<'reveal' | 'unfold' | null>(null);
   if (!spoilers.isHidden(year, round, code, dateEnd) && !challenged) return <Story story={story} tab={tab} />;
   return (
     <>
       <Header story={story} />
       <SpoilerGate
+        key={startMode ?? 'gate'}
+        startMode={startMode}
         story={story}
         onRevealed={(next) => {
           window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });

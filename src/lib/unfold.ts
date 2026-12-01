@@ -47,8 +47,9 @@ export function buildModel(story: SessionStory, total: number): Model {
     const k = Math.min(Math.floor(lap), total - 1);
     return leadTimes[k] + (leadTimes[k + 1] - leadTimes[k]) * (lap - k);
   };
+  const grid = new Map(story.classification.map((r) => [r.driver, r.grid ?? 99]));
   const finishedSet = new Set(story.classification.filter((r) => r.status === 'Finished').map((r) => r.driver));
-  const series = story.laps.map((s) => {
+  const series = [...story.laps].sort((a, b) => (grid.get(a.driver) ?? 99) - (grid.get(b.driver) ?? 99)).map((s) => {
     const ends: number[] = [0];
     const laps: number[] = [0];
     s.lap.forEach((l, i) => {
@@ -77,7 +78,8 @@ export function buildModel(story: SessionStory, total: number): Model {
         const pit = (!!s.pitIn[k] && frac > 0.85) || (!!s.pitOut[k] && frac < 0.12);
         return { driver: s.driver, progress, gap: null, lapsDown: 0, compound: s.compound[k] ?? null, pit, out };
       });
-      cars.sort((a, b) => Number(a.out) - Number(b.out) || b.progress - a.progress);
+      // ties (everyone at the start) go by grid slot, never by the final order
+      cars.sort((a, b) => Number(a.out) - Number(b.out) || b.progress - a.progress || (grid.get(a.driver) ?? 99) - (grid.get(b.driver) ?? 99));
       const leader = cars[0];
       // gap: how long ago the leader was where this car is now
       cars.forEach((c) => {

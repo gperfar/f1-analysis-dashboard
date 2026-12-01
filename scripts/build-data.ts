@@ -26,6 +26,7 @@ import { aiReveal, aiSummary } from './ai-summary';
 import { collectVideos } from './videos';
 import { collectPress, SessionRef } from './press';
 import { aiAllowed, loadRequests } from './ai-requests';
+import { EMAIL_CODES, EMAIL_WINDOW_MS, emailConfigured, sendSessionEmails } from './email';
 import type { EventRef } from '../src/lib/videos';
 
 const args = new Map<string, string>();
@@ -187,6 +188,20 @@ async function main() {
       console.warn(`✗ ${label}: ${(e as Error).message}`);
     } finally {
       clearSessionCache();
+    }
+  }
+
+  // "Ready to reveal" emails for sessions that just finished (spoiler-free)
+  if (emailConfigured()) {
+    try {
+      const recent = todo.filter((s) => EMAIL_CODES.has(s.code) && Date.now() - s.end < EMAIL_WINDOW_MS);
+      const stories = (await Promise.all(recent.map((s) => readJson<SessionStory>(join(OUT, String(s.year), String(s.round), `${s.code}.json`))))).filter(
+        (x): x is SessionStory => !!x
+      );
+      const sent = await sendSessionEmails(OUT, stories);
+      if (sent) console.log(`✓ emails: ${sent} session${sent > 1 ? 's' : ''}`);
+    } catch (e) {
+      console.warn(`✗ emails: ${(e as Error).message}`);
     }
   }
 

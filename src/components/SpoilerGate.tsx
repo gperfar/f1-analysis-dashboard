@@ -7,7 +7,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Avatar, Box, Button, Chip, Paper, Stack, Switch, Typography } from '@mui/material';
 import { keyframes } from '@mui/system';
 import type { DriverRef, SessionStory } from '../lib/story';
-import { revealSteps, watchability } from '../lib/reveal';
+import { revealSteps, teaserText, watchability } from '../lib/reveal';
 import { isReplaying, readProgress, replayMode, revealSession, saveProgress, sessionId } from '../lib/spoilers';
 import { lazy, Suspense } from 'react';
 import PlayCircleIcon from '@mui/icons-material/PlayCircle';
@@ -25,15 +25,17 @@ const pop = keyframes`0% { transform: scale(0.6); opacity: 0; } 60% { transform:
 
 interface Props {
   story: SessionStory;
+  /** Open straight into the countdown or Watch it unfold (links from the email). */
+  startMode?: 'reveal' | 'unfold' | null;
   /** Called after the session is marked revealed; `tab` opens a tab of the story. */
   onRevealed: (tab?: string) => void;
 }
 
-export default function SpoilerGate({ story, onRevealed }: Props) {
+export default function SpoilerGate({ story, onRevealed, startMode }: Props) {
   const { year, round, code } = story.meta;
   const id = sessionId(year, round, code);
   // a replay goes straight into the countdown (or Watch it unfold)
-  const [mode, setMode] = useState<'teaser' | 'reveal' | 'unfold'>(() => (isReplaying(id) ? replayMode(id) : readProgress(id) > 0 ? 'reveal' : 'teaser'));
+  const [mode, setMode] = useState<'teaser' | 'reveal' | 'unfold'>(() => (startMode && (startMode === 'reveal' || story.meta.kind === 'race') ? startMode : isReplaying(id) ? replayMode(id) : readProgress(id) > 0 ? 'reveal' : 'teaser'));
   const reveal = (tab?: string) => {
     revealSession(id);
     onRevealed(tab);
@@ -57,9 +59,6 @@ function Teaser({ story, onStart, onUnfold, onShowAll }: { story: SessionStory; 
   const w = useMemo(() => watchability(story), [story]);
   const race = story.meta.kind === 'race';
   const ring = `conic-gradient(${colors.accent} ${w.score * 36}deg, ${colors.border} 0deg)`;
-  const fallbackTeaser = race
-    ? `${story.meta.totalLaps ? `${story.meta.totalLaps} laps` : 'The race'} at ${story.meta.location}${w.reasons.length ? `: ${w.reasons.slice(0, 3).join(', ').toLowerCase()}` : ''}.`
-    : `Qualifying at ${story.meta.location}${w.reasons.length ? `: ${w.reasons.slice(0, 3).join(', ').toLowerCase()}` : ''}.`;
   return (
     <Paper sx={{ mt: 3, p: { xs: 2.5, md: 4 }, animation: `${slideIn} 400ms ease-out` }}>
       <Typography variant="overline" sx={{ color: colors.accent }}>
@@ -87,7 +86,7 @@ function Teaser({ story, onStart, onUnfold, onShowAll }: { story: SessionStory; 
           </Stack>
         </Box>
       </Stack>
-      <Typography sx={{ mt: 2.5, fontSize: 18, lineHeight: 1.6, maxWidth: 760 }}>{story.reveal?.teaser || fallbackTeaser}</Typography>
+      <Typography sx={{ mt: 2.5, fontSize: 18, lineHeight: 1.6, maxWidth: 760 }}>{teaserText(story, w)}</Typography>
       <PicksPanel story={story} />
       <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} sx={{ mt: 3 }}>
         {onUnfold && (
