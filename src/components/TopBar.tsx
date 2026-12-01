@@ -14,7 +14,6 @@ export default function TopBar({ route }: { route: Route }) {
   const year = route.page === 'latest' ? years[0] : route.year;
   const season = useAsync(() => loadSeason(year), `season-${year}`);
   const current = route.page === 'session' ? route : null;
-  const event = current ? season.data?.events.find((e) => e.round === current.round) : undefined;
   const now = Date.now();
 
   return (
@@ -64,25 +63,6 @@ export default function TopBar({ route }: { route: Route }) {
             })}
           </Select>
 
-          {event && current && (
-            <Stack direction="row" spacing={0.5} sx={{ flexWrap: 'wrap', rowGap: 0.5 }}>
-              {event.sessions.map((s) => {
-                const done = Date.parse(s.dateEnd) < now;
-                return (
-                  <Chip
-                    key={s.code}
-                    label={s.code}
-                    title={s.name}
-                    size="small"
-                    disabled={!done}
-                    color={s.code === current.code ? 'primary' : 'default'}
-                    variant={s.code === current.code ? 'filled' : 'outlined'}
-                    onClick={() => navigate({ page: 'session', year, round: event.round, code: s.code, tab: current.tab })}
-                  />
-                );
-              })}
-            </Stack>
-          )}
         </Stack>
 
         <Button href={`#/${year}`} size="small" variant={route.page === 'season' ? 'contained' : 'text'} color="inherit" sx={{ fontWeight: 700 }}>

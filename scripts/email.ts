@@ -73,9 +73,9 @@ export function sessionEmail(story: SessionStory): EmailContent {
   const icon = kind === 'race' ? '🏁' : '⏱️';
   const subject = `${icon} ${short} ${name.toLowerCase()} is ready · ${w.score}/10, ${w.verdict.toLowerCase()}`;
   const buttons = [
-    { label: kind === 'race' ? 'Reveal the result' : 'Reveal the grid', href: `${base}?mode=reveal`, primary: true },
-    ...(kind === 'race' && story.circuit ? [{ label: '▶ Watch it unfold', href: `${base}?mode=unfold`, primary: false }] : []),
-    { label: '🎯 Make your picks', href: `${base}?mode=picks`, primary: false },
+    { label: kind === 'race' ? 'Reveal the result' : 'Reveal the grid', href: `${base}/reveal`, primary: true },
+    ...(kind === 'race' && story.circuit ? [{ label: '▶ Watch it unfold', href: `${base}/unfold`, primary: false }] : []),
+    { label: '🎯 Make your picks', href: `${base}/picks`, primary: false },
   ];
   const button = (b: (typeof buttons)[number]) =>
     `<a href="${esc(b.href)}" style="display:inline-block;margin:0 8px 10px 0;padding:12px 18px;border-radius:8px;font-weight:700;font-size:15px;text-decoration:none;${b.primary ? `background:${ACCENT};color:#ffffff;` : 'background:#24242b;color:#f2f2f5;border:1px solid #3a3a44;'}">${esc(b.label)}</a>`;
@@ -145,11 +145,11 @@ export function emailConfigured(): boolean {
 }
 
 /** Send the email for each session not sent before. Returns how many sessions were emailed. */
-export async function sendSessionEmails(out: string, stories: SessionStory[]): Promise<number> {
+export async function sendSessionEmails(out: string, stories: SessionStory[], force = false): Promise<number> {
   if (!emailConfigured() || !stories.length) return 0;
   const sentPath = join(out, 'emails-sent.json');
   const sent = await readSent(sentPath);
-  const todo = stories.filter((s) => !sent.includes(`${s.meta.year}/${s.meta.round}/${s.meta.code}`));
+  const todo = force ? stories : stories.filter((s) => !sent.includes(`${s.meta.year}/${s.meta.round}/${s.meta.code}`));
   if (!todo.length) return 0;
   const user = process.env.GMAIL_USER!;
   const to = (process.env.EMAIL_TO || user).split(',').map((a) => a.trim()).filter(Boolean);
@@ -168,7 +168,8 @@ export async function sendSessionEmails(out: string, stories: SessionStory[]): P
         headers: { 'List-Unsubscribe': `<mailto:${user}?subject=stop>` },
       });
     }
-    sent.push(`${story.meta.year}/${story.meta.round}/${story.meta.code}`);
+    const sid = `${story.meta.year}/${story.meta.round}/${story.meta.code}`;
+    if (!sent.includes(sid)) sent.push(sid);
     count++;
   }
   await mkdir(dirname(sentPath), { recursive: true });

@@ -14,6 +14,9 @@ on:
       ai_request:
         description: 'Turn on AI text for a session (2026/22/R) or a whole weekend (2026/23)'
         default: ''
+      resend_email:
+        description: 'Send the "ready to reveal" email for a session again (2026/22/R)'
+        default: ''
   # AI text is only written on request. The owner asks by opening an issue
   # titled "AI: 2026/22/R" (the site's "Get the AI magic" button), or by
   # replying "yes" to the weekly "AI weekend: ..." reminder email.
@@ -116,6 +119,7 @@ jobs:
           GMAIL_USER: ${{ secrets.GMAIL_USER }}
           GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
           EMAIL_TO: ${{ secrets.EMAIL_TO }}
+          RESEND_EMAIL: ${{ inputs.resend_email }}
           # Optional: lets the build find highlight videos of older sessions.
           YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
         # Pushes publish quickly (5 minutes is enough for anything new);

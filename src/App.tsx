@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
 import { CssBaseline, Container, Snackbar, ThemeProvider } from '@mui/material';
 import TopBar from './components/TopBar';
+import BottomNav from './components/BottomNav';
+import { Box } from '@mui/material';
 import { ErrorBox, Loading } from './components/ui';
 import SeasonPage from './pages/SeasonPage';
 import SessionPage from './pages/SessionPage';
@@ -31,6 +33,9 @@ export default function App() {
       {route.page === 'season' && <SeasonPage year={route.year} />}
       <Snackbar open={!!challenge} autoHideDuration={7000} onClose={() => setChallenge(null)} message={challenge} anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }} />
       {route.page === 'session' && <SessionPage key={`${route.year}/${route.round}/${route.code}`} year={route.year} round={route.round} code={route.code} tab={route.tab} />}
+      {/* room for the phone bottom bar */}
+      <Box sx={{ height: { xs: 72, md: 0 } }} />
+      <BottomNav route={route} />
     </ThemeProvider>
   );
 }

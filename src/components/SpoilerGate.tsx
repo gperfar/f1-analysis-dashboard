@@ -8,48 +8,95 @@ import { Avatar, Box, Button, Chip, Paper, Stack, Switch, Typography } from '@mu
 import { keyframes } from '@mui/system';
 import type { DriverRef, SessionStory } from '../lib/story';
 import { revealSteps, teaserText, watchability } from '../lib/reveal';
-import { isReplaying, readProgress, replayMode, revealSession, saveProgress, sessionId } from '../lib/spoilers';
+import { readProgress, revealSession, saveProgress, sessionId } from '../lib/spoilers';
 import { lazy, Suspense } from 'react';
 import PlayCircleIcon from '@mui/icons-material/PlayCircle';
-
-const RaceUnfold = lazy(() => import('./RaceUnfold'));
+import CloseIcon from '@mui/icons-material/Close';
 import { colors } from '../theme';
 import { contrastText } from './ui';
 import { PicksPanel, SessionScores } from './Predictions';
 import { useGame } from '../lib/game';
+
+const RaceUnfold = lazy(() => import('./RaceUnfold'));
 
 const slideIn = keyframes`from { opacity: 0; transform: translateY(14px) scale(0.98); } to { opacity: 1; transform: none; }`;
 const pulse = keyframes`0%, 100% { opacity: 0.35; } 50% { opacity: 1; }`;
 const fall = keyframes`0% { transform: translateY(-20px) rotate(0deg); opacity: 1; } 100% { transform: translateY(420px) rotate(540deg); opacity: 0; }`;
 const pop = keyframes`0% { transform: scale(0.6); opacity: 0; } 60% { transform: scale(1.06); opacity: 1; } 100% { transform: scale(1); }`;
 
+export type Experience = 'gate' | 'reveal' | 'unfold' | 'picks';
+
 interface Props {
   story: SessionStory;
-  /** Open straight into the countdown or Watch it unfold (links from the email). */
-  startMode?: 'reveal' | 'unfold' | null;
+  /** Which screen to show; it comes from the URL (#/2026/22/R/reveal etc.). */
+  mode: Experience;
+  /** Whether the session's result is still hidden on this device. */
+  hidden: boolean;
+  /** Go to another experience, or back to the session (null). */
+  go: (mode: Experience | null) => void;
   /** Called after the session is marked revealed; `tab` opens a tab of the story. */
   onRevealed: (tab?: string) => void;
 }
 
-export default function SpoilerGate({ story, onRevealed, startMode }: Props) {
+/**
+ * The No Spoilers screens of a session: the teaser ("gate"), the step-by-step
+ * reveal, Watch it unfold and the picks. Each has its own URL, so the back
+ * button works and they can be linked to (e.g. from the email).
+ */
+export default function SpoilerGate({ story, mode, hidden, go, onRevealed }: Props) {
   const { year, round, code } = story.meta;
   const id = sessionId(year, round, code);
-  // a replay goes straight into the countdown (or Watch it unfold)
-  const [mode, setMode] = useState<'teaser' | 'reveal' | 'unfold'>(() => (startMode && (startMode === 'reveal' || story.meta.kind === 'race') ? startMode : isReplaying(id) ? replayMode(id) : readProgress(id) > 0 ? 'reveal' : 'teaser'));
+  const myPicks = useGame().mine[id];
   const reveal = (tab?: string) => {
     revealSession(id);
     onRevealed(tab);
   };
-  if (mode === 'unfold')
+  useEffect(() => {
+    if (mode === 'picks' && hidden) setTimeout(() => document.getElementById('picks')?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 300);
+  }, [mode, hidden]);
+
+  if (mode === 'unfold' && story.meta.kind === 'race' && story.circuit)
     return (
-      <Suspense fallback={null}>
-        <RaceUnfold story={story} onDone={reveal} />
-      </Suspense>
+      <Frame title="Watch it unfold" onExit={() => go(null)}>
+        <Suspense fallback={null}>
+          <RaceUnfold story={story} onDone={reveal} />
+        </Suspense>
+      </Frame>
     );
-  return mode === 'reveal' ? (
-    <RevealShow story={story} id={id} onDone={reveal} />
-  ) : (
-    <Teaser story={story} onStart={() => setMode('reveal')} onUnfold={story.meta.kind === 'race' && story.circuit ? () => setMode('unfold') : undefined} onShowAll={() => reveal()} />
+  if (mode === 'reveal')
+    return (
+      <Frame title={story.meta.kind === 'race' ? 'The result, back to front' : 'The grid, Q1 to pole'} onExit={() => go(null)}>
+        <RevealShow story={story} id={id} resume={hidden} onDone={reveal} />
+      </Frame>
+    );
+  if (mode === 'picks' && !hidden)
+    return (
+      <Frame title="Predictions" onExit={() => go(null)}>
+        <SessionScores story={story} />
+        {!myPicks && (
+          <Typography sx={{ mt: 2, color: colors.muted }}>
+            You didn't make picks for this one. Picks open on sessions you haven't revealed yet, so look out for the next qualifying or race.
+          </Typography>
+        )}
+      </Frame>
+    );
+  return <Teaser story={story} onStart={() => go('reveal')} onUnfold={story.meta.kind === 'race' && story.circuit ? () => go('unfold') : undefined} onShowAll={() => reveal()} />;
+}
+
+/** Title row with an ✕ to leave the experience. */
+function Frame({ title, onExit, children }: { title: string; onExit: () => void; children: React.ReactNode }) {
+  return (
+    <Box sx={{ mt: 2 }}>
+      <Stack direction="row" alignItems="center" justifyContent="space-between">
+        <Typography variant="overline" sx={{ color: colors.accent, fontSize: 14 }}>
+          {title}
+        </Typography>
+        <Button size="small" color="inherit" startIcon={<CloseIcon />} onClick={onExit} sx={{ color: colors.muted }}>
+          Exit
+        </Button>
+      </Stack>
+      {children}
+    </Box>
   );
 }
 
@@ -110,12 +157,13 @@ function Teaser({ story, onStart, onUnfold, onShowAll }: { story: SessionStory; 
 
 // -- step-by-step reveal -------------------------------------------------------------------
 
-function RevealShow({ story, id, onDone }: { story: SessionStory; id: string; onDone: (tab?: string) => void }) {
+function RevealShow({ story, id, resume, onDone }: { story: SessionStory; id: string; resume: boolean; onDone: (tab?: string) => void }) {
   const steps = useMemo(() => revealSteps(story), [story]);
   const myPick = useGame().mine[id];
   const drivers = useMemo(() => new Map(story.drivers.map((d) => [d.number, d])), [story]);
   // `shown` steps are revealed; the next one may be in its suspense phase
-  const [shown, setShown] = useState(() => Math.min(readProgress(id), steps.length));
+  // a hidden session picks up where you left; a revealed one replays from the start
+  const [shown, setShown] = useState(() => (resume ? Math.min(readProgress(id), steps.length) : 0));
   const [suspense, setSuspense] = useState(false);
   const [auto, setAuto] = useState(false);
   const race = story.meta.kind === 'race';

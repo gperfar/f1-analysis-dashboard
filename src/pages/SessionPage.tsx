@@ -17,12 +17,11 @@ import KeyMoments from '../components/KeyMoments';
 import LapAnimation from '../charts/lapAnimation';
 import Highlights from '../components/Highlights';
 import Press from '../components/Press';
-import SpoilerGate from '../components/SpoilerGate';
+import SpoilerGate, { Experience } from '../components/SpoilerGate';
+import WeekendBar from '../components/WeekendBar';
 import { isRevealed, sessionId, SPOILER_CODES, useSpoilers } from '../lib/spoilers';
 import { useGame } from '../lib/game';
-import ReplayIcon from '@mui/icons-material/Replay';
 import AutoAwesomeIcon from '@mui/icons-material/AutoAwesome';
-import PlayCircleIcon from '@mui/icons-material/PlayCircle';
 import { aiRequestUrl, isOwner } from '../lib/owner';
 
 export default function SessionPage({ year, round, code, tab }: { year: number; round: number; code: string; tab?: string }) {
@@ -47,7 +46,12 @@ export default function SessionPage({ year, round, code, tab }: { year: number; 
   );
 }
 
-/** Hidden sessions (No Spoilers mode) show the teaser and reveal instead of the story. */
+const EXPERIENCES = ['reveal', 'unfold', 'picks'] as const;
+
+/**
+ * A session: the weekend bar, then either one of the No Spoilers screens
+ * (the gate while hidden, or /reveal, /unfold, /picks) or the story.
+ */
 function SpoilerAware({ story, tab }: { story: SessionStory; tab?: string }) {
   const spoilers = useSpoilers();
   const game = useGame();
@@ -55,29 +59,35 @@ function SpoilerAware({ story, tab }: { story: SessionStory; tab?: string }) {
   const id = sessionId(year, round, code);
   // a friend's challenge you haven't answered keeps the result hidden, whatever its age
   const challenged = SPOILER_CODES.has(code) && !isRevealed(id) && Object.values(game.friends).some((s) => s[id]);
-  // links from the email: ?mode=reveal | unfold | picks. A session you've already revealed replays in that mode.
+  const hidden = spoilers.isHidden(year, round, code, dateEnd) || challenged;
+  const experience = SPOILER_CODES.has(code) && (EXPERIENCES as readonly string[]).includes(tab ?? '') ? (tab as Experience) : null;
+  const go = (mode: Experience | null) => navigate({ page: 'session', year, round, code, ...(mode && mode !== 'gate' ? { tab: mode } : {}) });
+  // older links from the email used ?mode=...; send them to the experience's own URL
   useEffect(() => {
     const mode = new URLSearchParams(window.location.hash.split('?')[1] ?? '').get('mode');
-    if (!mode) return;
-    window.history.replaceState(null, '', window.location.hash.split('?')[0]);
-    if ((mode === 'reveal' || mode === 'unfold') && SPOILER_CODES.has(code) && !spoilers.isHidden(year, round, code, dateEnd)) spoilers.replay(id, mode);
-    else if (mode === 'reveal' || mode === 'unfold') setStartMode(mode);
-    else if (mode === 'picks') setTimeout(() => document.getElementById('picks')?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 400);
+    if (mode && (EXPERIENCES as readonly string[]).includes(mode)) navigate({ page: 'session', year, round, code, tab: mode }, true);
   }, [id]); // eslint-disable-line react-hooks/exhaustive-deps
-  const [startMode, setStartMode] = useState<'reveal' | 'unfold' | null>(null);
-  if (!spoilers.isHidden(year, round, code, dateEnd) && !challenged) return <Story story={story} tab={tab} />;
+
   return (
     <>
-      <Header story={story} />
-      <SpoilerGate
-        key={startMode ?? 'gate'}
-        startMode={startMode}
-        story={story}
-        onRevealed={(next) => {
-          window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
-          if (next) navigate({ page: 'session', year, round, code, tab: next });
-        }}
-      />
+      <WeekendBar story={story} hidden={hidden} current={experience ?? (hidden ? null : tab ?? 'story')} />
+      {!hidden && !experience ? (
+        <Story story={story} tab={tab} />
+      ) : (
+        <>
+          <Header story={story} />
+          <SpoilerGate
+            story={story}
+            mode={experience ?? 'gate'}
+            hidden={hidden}
+            go={go}
+            onRevealed={(next) => {
+              window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
+              navigate({ page: 'session', year, round, code, ...(next ? { tab: next } : {}) });
+            }}
+          />
+        </>
+      )}
     </>
   );
 }
@@ -134,7 +144,7 @@ function Story({ story, tab }: { story: SessionStory; tab?: string }) {
 
   return (
     <ReplayGotoContext.Provider value={replayGoto}>
-      <Header story={story} replayable />
+      <Header story={story} />
       {active === 'story' && <StoryHero story={story} />}
       <div ref={anchor} />
       <TabBar tabs={tabs} active={active} hrefFor={hrefFor} />
@@ -213,8 +223,7 @@ interface ChapterDef {
 
 // -- header ------------------------------------------------------------------------------
 
-function Header({ story, replayable }: { story: SessionStory; replayable?: boolean }) {
-  const spoilers = useSpoilers();
+function Header({ story }: { story: SessionStory }) {
   const { meta } = story;
   const date = meta.dateStart ? new Date(meta.dateStart).toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' }) : '';
   return (
@@ -241,32 +250,6 @@ function Header({ story, replayable }: { story: SessionStory; replayable?: boole
             rel="noopener"
             clickable
             sx={{ bgcolor: 'rgba(245,197,24,0.12)', border: '1px solid #f5c518', color: colors.text }}
-          />
-        )}
-        {replayable && meta.kind === 'race' && story.circuit && (
-          <Chip
-            size="small"
-            icon={<PlayCircleIcon fontSize="small" />}
-            label="Watch it unfold"
-            variant="outlined"
-            onClick={() => {
-              spoilers.replay(sessionId(meta.year, meta.round, meta.code), 'unfold');
-              window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
-            }}
-            sx={{ borderColor: colors.accent, color: colors.text }}
-          />
-        )}
-        {replayable && SPOILER_CODES.has(meta.code) && (
-          <Chip
-            size="small"
-            icon={<ReplayIcon fontSize="small" />}
-            label="Replay the reveal"
-            variant="outlined"
-            onClick={() => {
-              spoilers.replay(sessionId(meta.year, meta.round, meta.code));
-              window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
-            }}
-            sx={{ borderColor: colors.accent, color: colors.text }}
           />
         )}
       </Stack>

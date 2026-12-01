@@ -200,6 +200,13 @@ async function main() {
       );
       const sent = await sendSessionEmails(OUT, stories);
       if (sent) console.log(`✓ emails: ${sent} session${sent > 1 ? 's' : ''}`);
+      // a manual re-send (workflow input), whatever its age or whether it went out before
+      const resend = process.env.RESEND_EMAIL?.trim().toUpperCase().match(/^(\d{4})\/(\d{1,2})\/([A-Z0-9]{1,3})$/);
+      if (resend) {
+        const story = await readJson<SessionStory>(join(OUT, resend[1], resend[2], `${resend[3]}.json`));
+        if (story && (await sendSessionEmails(OUT, [story], true))) console.log(`✓ emails: re-sent ${resend[0]}`);
+        else console.warn(`✗ emails: couldn't re-send ${resend[0]}`);
+      }
     } catch (e) {
       console.warn(`✗ emails: ${(e as Error).message}`);
     }
