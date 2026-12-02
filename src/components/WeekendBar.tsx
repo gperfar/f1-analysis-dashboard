@@ -1,22 +1,26 @@
 /**
- * The weekend bar at the top of every session page: where you are
- * (2026 › Qatar GP, with ‹ › to the previous and next weekends), the
- * weekend's sessions (🔒 while their result is hidden) and the No Spoilers
- * experiences for this session (Watch it unfold, Reveal, Picks).
+ * Getting around a weekend:
+ * - WeekendPicker sits in the top bar: ‹ 2026 · R22 Qatar GP ▾ › with the
+ *   previous / next weekend arrows and a menu of every weekend (any year).
+ * - SessionChips sit under the session title: the weekend's sessions, with a
+ *   🔒 while a result is hidden.
  */
-import { Box, Chip, IconButton, Link, Stack, Tooltip, Typography } from '@mui/material';
+import { useEffect, useState } from 'react';
+import { Box, Button, Chip, Divider, IconButton, ListSubheader, Menu, MenuItem, Stack, Tooltip, Typography } from '@mui/material';
 import ChevronLeftIcon from '@mui/icons-material/ChevronLeft';
 import ChevronRightIcon from '@mui/icons-material/ChevronRight';
+import ArrowDropDownIcon from '@mui/icons-material/ArrowDropDown';
 import LockIcon from '@mui/icons-material/Lock';
-import PlayCircleIcon from '@mui/icons-material/PlayCircle';
-import ReplayIcon from '@mui/icons-material/Replay';
-import type { SeasonEvent, SessionStory } from '../lib/story';
+import type { SeasonEvent } from '../lib/story';
 import { loadSeason } from '../lib/data';
-import { routeHref, useAsync } from '../hooks';
-import { SPOILER_CODES, useSpoilers } from '../lib/spoilers';
+import { FIRST_YEAR } from '../lib/f1data';
+import { navigate, Route, routeHref, useAsync } from '../hooks';
+import { useSpoilers } from '../lib/spoilers';
 import { colors } from '../theme';
 
 const SHORT: Record<string, string> = { FP1: 'FP1', FP2: 'FP2', FP3: 'FP3', SQ: 'Sprint quali', S: 'Sprint', Q: 'Quali', R: 'Race' };
+const LAST_YEAR = new Date().getUTCFullYear();
+const short = (name: string) => name.replace(' Grand Prix', ' GP');
 
 /** The session to open for a weekend: the race if it's run, else the latest finished one. */
 export function defaultSession(e: SeasonEvent, now = Date.now()): string | null {
@@ -24,117 +28,140 @@ export function defaultSession(e: SeasonEvent, now = Date.now()): string | null 
   return done.find((s) => s.code === 'R')?.code ?? done[done.length - 1]?.code ?? null;
 }
 
-interface Props {
-  story: SessionStory;
-  hidden: boolean;
-  /** The open tab or experience, to highlight it. */
-  current: string | null;
-}
-
-export default function WeekendBar({ story, hidden, current }: Props) {
-  const { year, round, code, kind } = story.meta;
+/** ‹ 2026 · R22 Qatar GP ▾ ›: the one place to choose a weekend. */
+export function WeekendPicker({ route }: { route: Route }) {
+  const year = route.page === 'latest' ? LAST_YEAR : route.year;
+  const round = route.page === 'session' ? route.round : null;
   const season = useAsync(() => loadSeason(year), `season-${year}`);
-  const spoilers = useSpoilers();
   const events = season.data?.events ?? [];
-  const index = events.findIndex((e) => e.round === round);
-  const event = events[index];
+  const index = round == null ? -1 : events.findIndex((e) => e.round === round);
+  const event = index >= 0 ? events[index] : undefined;
   const now = Date.now();
+
   const neighbour = (step: number) => {
+    if (index < 0) return null;
     for (let i = index + step; i >= 0 && i < events.length; i += step) {
-      const c = defaultSession(events[i], now);
-      if (c) return { e: events[i], code: c };
+      const code = defaultSession(events[i], now);
+      if (code) return { e: events[i], code };
     }
     return null;
   };
-  const prev = index >= 0 ? neighbour(-1) : null;
-  const next = index >= 0 ? neighbour(1) : null;
-  const href = (r: number, c: string, tab?: string) => routeHref({ page: 'session', year, round: r, code: c, ...(tab ? { tab } : {}) });
-  const experiences = SPOILER_CODES.has(code)
-    ? [
-        ...(kind === 'race' && story.circuit ? [{ id: 'unfold', label: 'Watch it unfold', icon: <PlayCircleIcon fontSize="small" /> }] : []),
-        { id: 'reveal', label: hidden ? 'Reveal' : 'Replay the reveal', icon: <ReplayIcon fontSize="small" /> },
-        { id: 'picks', label: hidden ? 'Make your picks' : 'Predictions', icon: <span style={{ fontSize: 14, paddingLeft: 6 }}>🎯</span> },
-      ]
-    : [];
+  const prev = neighbour(-1);
+  const next = neighbour(1);
+  const sessionHref = (r: number, code: string) => routeHref({ page: 'session', year, round: r, code });
+
+  // The menu can browse another year without leaving the page.
+  const [anchor, setAnchor] = useState<HTMLElement | null>(null);
+  const [menuYear, setMenuYear] = useState(year);
+  useEffect(() => setMenuYear(year), [year]);
+  const menuSeason = useAsync(() => loadSeason(menuYear), `season-${menuYear}`);
+  const close = () => setAnchor(null);
+
+  const arrow = (target: typeof prev, label: string, icon: React.ReactNode) =>
+    round != null && (
+      <Tooltip title={target ? `${label}: ${target.e.name}` : ''}>
+        <span>
+          <IconButton size="small" disabled={!target} href={target ? sessionHref(target.e.round, target.code) : undefined} aria-label={`${label} weekend`}>
+            {icon}
+          </IconButton>
+        </span>
+      </Tooltip>
+    );
 
   return (
-    <Box sx={{ mb: 2.5, pb: 1.5, borderBottom: `1px solid ${colors.border}` }}>
-      {/* Breadcrumb with previous / next weekend */}
-      <Stack direction="row" alignItems="center" spacing={0.5} sx={{ mb: 1 }}>
-        <Tooltip title={prev ? `Previous: ${prev.e.name}` : ''}>
-          <span>
-            <IconButton size="small" disabled={!prev} href={prev ? href(prev.e.round, prev.code) : undefined} aria-label="Previous weekend">
-              <ChevronLeftIcon />
-            </IconButton>
-          </span>
-        </Tooltip>
-        <Typography variant="body2" sx={{ color: colors.muted, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-          <Link href={routeHref({ page: 'season', year })} color="inherit" underline="hover">
-            {year}
-          </Link>
-          {' › '}
-          <Typography component="span" variant="body2" sx={{ color: colors.text, fontWeight: 700 }}>
-            R{round} · {event?.name ?? story.meta.event}
-          </Typography>
-        </Typography>
-        <Tooltip title={next ? `Next: ${next.e.name}` : ''}>
-          <span>
-            <IconButton size="small" disabled={!next} href={next ? href(next.e.round, next.code) : undefined} aria-label="Next weekend">
-              <ChevronRightIcon />
-            </IconButton>
-          </span>
-        </Tooltip>
-      </Stack>
-
-      <Stack direction={{ xs: 'column', md: 'row' }} spacing={{ xs: 1, md: 2 }} alignItems={{ md: 'center' }}>
-        {/* The weekend's sessions */}
-        <Stack direction="row" spacing={0.75} sx={{ flexWrap: 'wrap', rowGap: 0.75 }}>
-          {(event?.sessions ?? []).map((s) => {
-            const done = Date.parse(s.dateEnd) < now;
-            const locked = done && spoilers.isHidden(year, round, s.code, s.dateEnd);
-            const active = s.code === code;
-            return (
-              <Chip
-                key={s.code}
-                size="small"
-                label={SHORT[s.code] ?? s.code}
-                title={s.name}
-                icon={locked ? <LockIcon sx={{ fontSize: '14px !important' }} /> : undefined}
-                component="a"
-                href={done ? href(round, s.code) : undefined}
-                clickable={done}
-                disabled={!done}
-                color={active ? 'primary' : 'default'}
-                variant={active ? 'filled' : 'outlined'}
-              />
-            );
-          })}
-        </Stack>
-
-        {/* What you can do with this session */}
-        {experiences.length > 0 && (
-          <Stack direction="row" spacing={0.75} sx={{ flexWrap: 'wrap', rowGap: 0.75, pl: { md: 2 }, borderLeft: { md: `1px solid ${colors.border}` } }}>
-            {experiences.map((x) => (
-              <Chip
-                key={x.id}
-                size="small"
-                icon={x.icon}
-                label={x.label}
-                component="a"
-                href={href(round, code, x.id)}
-                clickable
-                variant={current === x.id ? 'filled' : 'outlined'}
-                sx={{ borderColor: colors.accent, ...(current === x.id ? { bgcolor: 'rgba(225,6,0,0.25)' } : {}) }}
-              />
-            ))}
-            {!hidden && current && EXPERIENCES_SET.has(current) && (
-              <Chip size="small" label="Back to the story" component="a" href={href(round, code)} clickable variant="outlined" />
-            )}
-          </Stack>
+    <Stack direction="row" alignItems="center" spacing={0.25} sx={{ minWidth: 0 }}>
+      {arrow(prev, 'Previous', <ChevronLeftIcon />)}
+      <Button
+        onClick={(e) => setAnchor(e.currentTarget)}
+        endIcon={<ArrowDropDownIcon />}
+        color="inherit"
+        sx={{ textTransform: 'none', fontSize: { xs: 15, md: 17 }, fontWeight: 700, px: 1.25, minWidth: 0, border: `1px solid ${colors.border}`, borderRadius: 2, whiteSpace: 'nowrap', overflow: 'hidden' }}
+      >
+        <Box component="span" sx={{ color: colors.muted, fontWeight: 500, mr: 0.75, display: event ? { xs: 'none', sm: 'inline' } : 'inline' }}>
+          {year}
+        </Box>
+        {event ? (
+          <Box component="span" sx={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>
+            <Box component="span" sx={{ display: { xs: 'none', sm: 'inline' }, color: colors.muted, fontWeight: 500 }}>· </Box>
+            R{event.round} {short(event.name)}
+          </Box>
+        ) : (
+          <Box component="span" sx={{ color: colors.muted, fontWeight: 500 }}>Choose a weekend</Box>
         )}
-      </Stack>
-    </Box>
+      </Button>
+      {arrow(next, 'Next', <ChevronRightIcon />)}
+
+      <Menu anchorEl={anchor} open={!!anchor} onClose={close} slotProps={{ paper: { sx: { maxHeight: 480, minWidth: 260 } } }}>
+        <ListSubheader sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', bgcolor: 'background.paper', lineHeight: '44px' }}>
+          <IconButton size="small" disabled={menuYear <= FIRST_YEAR} onClick={() => setMenuYear(menuYear - 1)} aria-label="Previous year">
+            <ChevronLeftIcon />
+          </IconButton>
+          <Typography sx={{ fontWeight: 800, color: colors.text }}>{menuYear}</Typography>
+          <IconButton size="small" disabled={menuYear >= LAST_YEAR} onClick={() => setMenuYear(menuYear + 1)} aria-label="Next year">
+            <ChevronRightIcon />
+          </IconButton>
+        </ListSubheader>
+        <MenuItem
+          onClick={() => {
+            close();
+            navigate({ page: 'season', year: menuYear });
+          }}
+          sx={{ fontWeight: 700 }}
+        >
+          {menuYear} season overview
+        </MenuItem>
+        <Divider />
+        {(menuSeason.data?.events ?? []).map((e) => {
+          const code = defaultSession(e, now);
+          return (
+            <MenuItem
+              key={e.round}
+              disabled={!code}
+              selected={menuYear === year && e.round === round}
+              onClick={() => {
+                close();
+                if (code) navigate({ page: 'session', year: menuYear, round: e.round, code });
+              }}
+            >
+              <Box component="span" sx={{ color: colors.muted, width: 36, flexShrink: 0 }}>R{e.round}</Box>
+              {e.name}
+            </MenuItem>
+          );
+        })}
+      </Menu>
+    </Stack>
   );
 }
 
-const EXPERIENCES_SET = new Set(['reveal', 'unfold', 'picks']);
+/** The weekend's sessions, under the session title. */
+export function SessionChips({ year, round, code }: { year: number; round: number; code: string }) {
+  const season = useAsync(() => loadSeason(year), `season-${year}`);
+  const spoilers = useSpoilers();
+  const event = season.data?.events.find((e) => e.round === round);
+  const now = Date.now();
+  if (!event) return null;
+  return (
+    <Stack direction="row" spacing={0.75} sx={{ flexWrap: 'wrap', rowGap: 0.75 }}>
+      {event.sessions.map((s) => {
+        const done = Date.parse(s.dateEnd) < now;
+        const locked = done && spoilers.isHidden(year, round, s.code, s.dateEnd);
+        const active = s.code === code;
+        return (
+          <Chip
+            key={s.code}
+            label={SHORT[s.code] ?? s.code}
+            title={s.name}
+            icon={locked ? <LockIcon sx={{ fontSize: '15px !important' }} /> : undefined}
+            component="a"
+            href={done ? routeHref({ page: 'session', year, round, code: s.code }) : undefined}
+            clickable={done}
+            disabled={!done}
+            color={active ? 'primary' : 'default'}
+            variant={active ? 'filled' : 'outlined'}
+            sx={{ fontWeight: 600 }}
+          />
+        );
+      })}
+    </Stack>
+  );
+}

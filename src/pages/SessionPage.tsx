@@ -1,5 +1,5 @@
-import { createContext, ReactNode, useContext, useEffect, useRef, useState } from 'react';
-import { Box, Button, Card, CardActionArea, Chip, Container, Link, Paper, Stack, Tab, Tabs, Typography } from '@mui/material';
+import { createContext, ReactNode, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { Box, Button, Card, CardActionArea, Chip, Container, Link, Paper, Stack, Tab, Tabs, Tooltip, Typography } from '@mui/material';
 import { Chapter, contrastText, DriverChip, ErrorBox, Loading, Panel } from '../components/ui';
 import { loadEnergy, loadLapTelemetry, loadStory, loadTelemetry } from '../lib/data';
 import { cleanLaps, EnergySet, SessionStory } from '../lib/story';
@@ -18,7 +18,10 @@ import LapAnimation from '../charts/lapAnimation';
 import Highlights from '../components/Highlights';
 import Press from '../components/Press';
 import SpoilerGate, { Experience } from '../components/SpoilerGate';
-import WeekendBar from '../components/WeekendBar';
+import { SessionChips } from '../components/WeekendBar';
+import LockIcon from '@mui/icons-material/Lock';
+import PlayCircleIcon from '@mui/icons-material/PlayCircle';
+import ReplayIcon from '@mui/icons-material/Replay';
 import { isRevealed, sessionId, SPOILER_CODES, useSpoilers } from '../lib/spoilers';
 import { useGame } from '../lib/game';
 import AutoAwesomeIcon from '@mui/icons-material/AutoAwesome';
@@ -49,8 +52,9 @@ export default function SessionPage({ year, round, code, tab }: { year: number; 
 const EXPERIENCES = ['reveal', 'unfold', 'picks'] as const;
 
 /**
- * A session: the weekend bar, then either one of the No Spoilers screens
- * (the gate while hidden, or /reveal, /unfold, /picks) or the story.
+ * A session: the header, one tab bar with every view (the story's tabs and
+ * the No Spoilers experiences), then either the story or an experience (the
+ * gate while hidden, or /reveal, /unfold, /picks).
  */
 function SpoilerAware({ story, tab }: { story: SessionStory; tab?: string }) {
   const spoilers = useSpoilers();
@@ -68,26 +72,26 @@ function SpoilerAware({ story, tab }: { story: SessionStory; tab?: string }) {
     if (mode && (EXPERIENCES as readonly string[]).includes(mode)) navigate({ page: 'session', year, round, code, tab: mode }, true);
   }, [id]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  return (
+  const tabs = useMemo(() => tabsFor(story), [story]);
+  const active: string | false = experience ?? (hidden ? false : tabs.includes(tab as TabId) ? (tab as string) : 'story');
+  const bar = <SessionTabs story={story} tabs={tabs} hidden={hidden} active={active} />;
+
+  return !hidden && !experience ? (
+    <Story story={story} tab={tab} tabBar={bar} />
+  ) : (
     <>
-      <WeekendBar story={story} hidden={hidden} current={experience ?? (hidden ? null : tab ?? 'story')} />
-      {!hidden && !experience ? (
-        <Story story={story} tab={tab} />
-      ) : (
-        <>
-          <Header story={story} />
-          <SpoilerGate
-            story={story}
-            mode={experience ?? 'gate'}
-            hidden={hidden}
-            go={go}
-            onRevealed={(next) => {
-              window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
-              navigate({ page: 'session', year, round, code, ...(next ? { tab: next } : {}) });
-            }}
-          />
-        </>
-      )}
+      <Header story={story} />
+      {bar}
+      <SpoilerGate
+        story={story}
+        mode={experience ?? 'gate'}
+        hidden={hidden}
+        go={go}
+        onRevealed={(next) => {
+          window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
+          navigate({ page: 'session', year, round, code, ...(next ? { tab: next } : {}) });
+        }}
+      />
     </>
   );
 }
@@ -105,7 +109,7 @@ const TAB_INFO: Record<TabId, { label: string; blurb: string }> = {
   championship: { label: 'Championship', blurb: 'How the result moved the standings' },
 };
 
-function Story({ story, tab }: { story: SessionStory; tab?: string }) {
+function Story({ story, tab, tabBar }: { story: SessionStory; tab?: string; tabBar: ReactNode }) {
   const kind = story.meta.kind;
   const { year, round, code } = story.meta;
   // Energy analysis only exists once the data build has processed the session.
@@ -128,26 +132,11 @@ function Story({ story, tab }: { story: SessionStory; tab?: string }) {
     return () => window.removeEventListener('replay:goto', onGoto);
   }, [year, round, code]);
 
-  // When the tab changes, bring the tab bar back to the top if the page was scrolled past it.
-  const anchor = useRef<HTMLDivElement>(null);
-  const first = useRef(true);
-  useEffect(() => {
-    if (first.current) {
-      first.current = false;
-      return;
-    }
-    const el = anchor.current;
-    if (!el) return;
-    const top = el.getBoundingClientRect().top + window.scrollY - (window.innerWidth < 900 ? 0 : 64);
-    if (window.scrollY > top) window.scrollTo({ top, behavior: 'instant' as ScrollBehavior });
-  }, [active]);
-
   return (
     <ReplayGotoContext.Provider value={replayGoto}>
       <Header story={story} />
-      {active === 'story' && <StoryHero story={story} />}
-      <div ref={anchor} />
-      <TabBar tabs={tabs} active={active} hrefFor={hrefFor} />
+      {tabBar}
+      {active === 'story' && <Box sx={{ mt: 3 }}><StoryHero story={story} /></Box>}
       <DriverBar story={story} />
       {shown.length > 2 && (
         <Stack direction="row" spacing={1} sx={{ mt: 2, flexWrap: 'wrap', rowGap: 1 }}>
@@ -171,14 +160,78 @@ function Story({ story, tab }: { story: SessionStory; tab?: string }) {
   );
 }
 
-/** Sticky tabs under the top bar. They are plain links, so each tab has its own URL. */
-function TabBar({ tabs, active, hrefFor }: { tabs: TabId[]; active: TabId; hrefFor: (t: TabId) => string }) {
+const ORDER: Record<string, TabId[]> = { race: ['story', 'strategy', 'telemetry', 'radio', 'championship'], other: ['story', 'pace', 'telemetry', 'radio'] };
+
+/** The story's tabs that have something in them. */
+function tabsFor(story: SessionStory): TabId[] {
+  const kind = story.meta.kind;
+  const chapters = kind === 'race' ? raceChapters(story, null) : kind === 'qualifying' ? qualifyingChapters(story) : practiceChapters(story);
+  return ORDER[kind === 'race' ? 'race' : 'other'].filter((t) => chapters.some((c) => c.tab === t));
+}
+
+/** Which tab each session last showed, to bring the bar back into view when it changes. */
+const lastTab: Record<string, string | false> = {};
+
+/**
+ * Sticky tab bar with every view of the session: the story's tabs, then the
+ * No Spoilers experiences (Watch it unfold, Reveal, Picks). While the result is
+ * hidden the experiences come first and the story's tabs are locked. The tabs
+ * are plain links, so each has its own URL.
+ */
+function SessionTabs({ story, tabs, hidden, active }: { story: SessionStory; tabs: TabId[]; hidden: boolean; active: string | false }) {
+  const { year, round, code, kind } = story.meta;
+  const href = (t: string) => routeHref({ page: 'session', year, round, code, tab: t });
+  const ref = useRef<HTMLDivElement>(null);
+
+  // Switching tabs from far down the page: bring the bar back to the top.
+  const id = `${year}/${round}/${code}`;
+  useEffect(() => {
+    const before = lastTab[id];
+    lastTab[id] = active;
+    const el = ref.current;
+    if (before === undefined || before === active || !el) return;
+    const top = el.getBoundingClientRect().top + window.scrollY - (window.innerWidth < 900 ? 0 : 64);
+    if (window.scrollY > top) window.scrollTo({ top, behavior: 'instant' as ScrollBehavior });
+  }, [id, active]);
+
+  const icon = { fontSize: 18 };
+  const experiences = SPOILER_CODES.has(code)
+    ? [
+        ...(kind === 'race' && story.circuit ? [{ id: 'unfold', label: 'Watch it unfold', icon: <PlayCircleIcon sx={icon} /> }] : []),
+        { id: 'reveal', label: hidden ? 'Reveal' : 'Replay the reveal', icon: <ReplayIcon sx={icon} /> },
+        { id: 'picks', label: hidden ? 'Make your picks' : 'Predictions', icon: <span style={{ fontSize: 15 }}>🎯</span> },
+      ]
+    : [];
+  const storyTabs = tabs.map((t) =>
+    hidden ? (
+      <Tab
+        key={t}
+        value={t}
+        disabled
+        icon={<LockIcon sx={{ fontSize: 15 }} />}
+        iconPosition="start"
+        label={<Tooltip title="Reveal the result first"><span>{TAB_INFO[t].label}</span></Tooltip>}
+      />
+    ) : (
+      <Tab key={t} value={t} label={TAB_INFO[t].label} component="a" href={href(t)} />
+    ),
+  );
+  const experienceTabs = experiences.map((x) => (
+    <Tab key={x.id} value={x.id} label={x.label} icon={x.icon} iconPosition="start" component="a" href={href(x.id)} sx={{ color: `${colors.text} !important`, '&:not(.Mui-selected)': { opacity: 0.85 } }} />
+  ));
+  const divider = <Tab key="divider" disabled value="__divider" label="" sx={{ minWidth: '1px !important', maxWidth: '1px', width: '1px', p: 0, mx: 1, my: 1.25, minHeight: '22px !important', bgcolor: colors.border, opacity: '1 !important' }} />;
+  const children = experiences.length ? (hidden ? [...experienceTabs, divider, ...storyTabs] : [...storyTabs, divider, ...experienceTabs]) : storyTabs;
+
   return (
-    <Paper square sx={{ position: 'sticky', top: { xs: 0, md: 64 }, zIndex: 6, mt: 3, mx: { xs: -2, sm: 0 }, borderRadius: { sm: 2 }, bgcolor: 'rgba(22,22,27,0.95)', backdropFilter: 'blur(8px)' }}>
-      <Tabs value={active} variant="scrollable" scrollButtons="auto" allowScrollButtonsMobile sx={{ minHeight: 46, '& .MuiTab-root': { minHeight: 46, textTransform: 'none', fontSize: 15, fontWeight: 600 } }}>
-        {tabs.map((t) => (
-          <Tab key={t} value={t} label={TAB_INFO[t].label} component="a" href={hrefFor(t)} />
-        ))}
+    <Paper ref={ref} square sx={{ position: 'sticky', top: { xs: 0, md: 64 }, zIndex: 6, mt: 2, mx: { xs: -2, sm: 0 }, borderRadius: { sm: 2 }, bgcolor: 'rgba(22,22,27,0.95)', backdropFilter: 'blur(8px)' }}>
+      <Tabs
+        value={active}
+        variant="scrollable"
+        scrollButtons="auto"
+        allowScrollButtonsMobile
+        sx={{ minHeight: 46, '& .MuiTab-root': { minHeight: 46, textTransform: 'none', fontSize: 15, fontWeight: 600, gap: 0.5 }, '& .MuiTab-iconWrapper': { mr: 0.5 } }}
+      >
+        {children}
       </Tabs>
     </Paper>
   );
@@ -234,7 +287,7 @@ function Header({ story }: { story: SessionStory }) {
       <Typography variant="h2" component="h1" sx={{ fontSize: { xs: 36, md: 56 }, lineHeight: 1.05, mb: 1 }}>
         {meta.event}
       </Typography>
-      <Stack direction="row" spacing={1} sx={{ mb: 3, flexWrap: 'wrap', rowGap: 1 }}>
+      <Stack direction="row" spacing={1} sx={{ mb: 2.5, flexWrap: 'wrap', rowGap: 1 }}>
         <Chip size="small" label={meta.location} variant="outlined" />
         {meta.totalLaps > 0 && meta.kind === 'race' && <Chip size="small" label={`${meta.totalLaps} laps`} variant="outlined" />}
         {meta.weather?.air != null && <Chip size="small" label={`Air ${meta.weather.air}°C · track ${meta.weather.track}°C`} variant="outlined" />}
@@ -253,7 +306,7 @@ function Header({ story }: { story: SessionStory }) {
           />
         )}
       </Stack>
-
+      <SessionChips year={meta.year} round={meta.round} code={meta.code} />
     </Box>
   );
 }

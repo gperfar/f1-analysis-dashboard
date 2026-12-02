@@ -11,7 +11,6 @@ import { revealSteps, teaserText, watchability } from '../lib/reveal';
 import { readProgress, revealSession, saveProgress, sessionId } from '../lib/spoilers';
 import { lazy, Suspense } from 'react';
 import PlayCircleIcon from '@mui/icons-material/PlayCircle';
-import CloseIcon from '@mui/icons-material/Close';
 import { colors } from '../theme';
 import { contrastText } from './ui';
 import { PicksPanel, SessionScores } from './Predictions';
@@ -57,7 +56,7 @@ export default function SpoilerGate({ story, mode, hidden, go, onRevealed }: Pro
 
   if (mode === 'unfold' && story.meta.kind === 'race' && story.circuit)
     return (
-      <Frame title="Watch it unfold" onExit={() => go(null)}>
+      <Frame title="Watch it unfold">
         <Suspense fallback={null}>
           <RaceUnfold story={story} onDone={reveal} />
         </Suspense>
@@ -65,13 +64,13 @@ export default function SpoilerGate({ story, mode, hidden, go, onRevealed }: Pro
     );
   if (mode === 'reveal')
     return (
-      <Frame title={story.meta.kind === 'race' ? 'The result, back to front' : 'The grid, Q1 to pole'} onExit={() => go(null)}>
+      <Frame title={story.meta.kind === 'race' ? 'The result, back to front' : 'The grid, Q1 to pole'}>
         <RevealShow story={story} id={id} resume={hidden} onDone={reveal} />
       </Frame>
     );
   if (mode === 'picks' && !hidden)
     return (
-      <Frame title="Predictions" onExit={() => go(null)}>
+      <Frame title="Predictions">
         <SessionScores story={story} />
         {!myPicks && (
           <Typography sx={{ mt: 2, color: colors.muted }}>
@@ -83,18 +82,13 @@ export default function SpoilerGate({ story, mode, hidden, go, onRevealed }: Pro
   return <Teaser story={story} onStart={() => go('reveal')} onUnfold={story.meta.kind === 'race' && story.circuit ? () => go('unfold') : undefined} onShowAll={() => reveal()} />;
 }
 
-/** Title row with an ✕ to leave the experience. */
-function Frame({ title, onExit, children }: { title: string; onExit: () => void; children: React.ReactNode }) {
+/** Title row above an experience (the tab bar above it gets you out). */
+function Frame({ title, children }: { title: string; children: React.ReactNode }) {
   return (
-    <Box sx={{ mt: 2 }}>
-      <Stack direction="row" alignItems="center" justifyContent="space-between">
-        <Typography variant="overline" sx={{ color: colors.accent, fontSize: 14 }}>
-          {title}
-        </Typography>
-        <Button size="small" color="inherit" startIcon={<CloseIcon />} onClick={onExit} sx={{ color: colors.muted }}>
-          Exit
-        </Button>
-      </Stack>
+    <Box sx={{ mt: 3 }}>
+      <Typography variant="overline" sx={{ color: colors.accent, fontSize: 14 }}>
+        {title}
+      </Typography>
       {children}
     </Box>
   );
