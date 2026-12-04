@@ -1,3 +1,4 @@
+import { picksCloseAt } from './WeekendPicksPage';
 import { Box, Card, CardActionArea, Chip, Container, Paper, Stack, ToggleButton, ToggleButtonGroup, Typography } from '@mui/material';
 import { useEffect, useState } from 'react';
 import Plot from '../components/Plot';
@@ -161,6 +162,7 @@ function Hub({ season, hiddenRounds }: { season: SeasonStory; hiddenRounds: Set<
   const now = Date.now();
   const latest = [...season.events].reverse().find((e) => e.sessions.some((s) => Date.parse(s.dateEnd) < now));
   const next = season.events.find((e) => !e.sessions.some((s) => Date.parse(s.dateEnd) < now));
+  const picksOpen = season.events.find((e) => (picksCloseAt(e) ?? 0) > now && e.sessions.length > 0);
   const latestCode = latest && (latest.sessions.find((s) => s.code === 'R' && Date.parse(s.dateEnd) < now)?.code ?? [...latest.sessions].reverse().find((s) => Date.parse(s.dateEnd) < now)?.code);
   const driverRows = [...season.standings.drivers].map((r) => ({ ...r, total: lastPoints(r.points) })).sort((a, b) => b.total - a.total).slice(0, 10);
   const teamRows = [...season.standings.teams].map((r) => ({ ...r, total: lastPoints(r.points) })).sort((a, b) => b.total - a.total);
@@ -208,6 +210,22 @@ function Hub({ season, hiddenRounds }: { season: SeasonStory; hiddenRounds: Set<
           </Card>
         )}
       </Box>
+
+      {picksOpen && (
+        <Card sx={{ mt: 1.5, border: `1px solid ${colors.accent}` }}>
+          <CardActionArea href={`#/${season.year}/${picksOpen.round}/picks`} sx={{ p: 2, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 2 }}>
+            <Box>
+              <Typography variant="overline" sx={{ color: colors.accent }}>
+                🎯 Weekend picks are open
+              </Typography>
+              <Typography sx={{ fontWeight: 700 }}>
+                {picksOpen.name}: pick the grid and the podium before qualifying starts.
+              </Typography>
+            </Box>
+            <Typography sx={{ fontWeight: 800, whiteSpace: 'nowrap' }}>Make your picks →</Typography>
+          </CardActionArea>
+        </Card>
+      )}
 
       {driverRows.length > 0 && (
         <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: '3fr 2fr' }, gap: 1.5, mt: 1.5 }}>

@@ -10,13 +10,15 @@ import { latestSession } from './lib/data';
 import { navigate, useAsync, useRoute } from './hooks';
 import { theme } from './theme';
 import { setOwner } from './lib/owner';
-import { importChallengeFromUrl } from './lib/game';
+import { importChallengeFromUrl, importInboxFromUrl } from './lib/game';
+import WeekendPicksPage from './pages/WeekendPicksPage';
 
 export default function App() {
   // a friend's challenge link: store their picks, tell the user, clean the URL
   const [challenge, setChallenge] = useState<string | null>(null);
   useEffect(() => {
     const check = () => {
+      importInboxFromUrl();
       const c = importChallengeFromUrl();
       if (c) setChallenge(`${c.name}'s picks are in. Make yours, then reveal to see who wins.`);
     };
@@ -33,6 +35,7 @@ export default function App() {
       {route.page === 'season' && <SeasonPage year={route.year} />}
       <Snackbar open={!!challenge} autoHideDuration={7000} onClose={() => setChallenge(null)} message={challenge} anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }} />
       {route.page === 'session' && <SessionPage key={`${route.year}/${route.round}/${route.code}`} year={route.year} round={route.round} code={route.code} tab={route.tab} />}
+      {route.page === 'picks' && <WeekendPicksPage key={`${route.year}/${route.round}`} year={route.year} round={route.round} />}
       {/* room for the phone bottom bar */}
       <Box sx={{ height: { xs: 72, md: 0 } }} />
       <BottomNav route={route} />

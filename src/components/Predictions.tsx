@@ -4,8 +4,8 @@
  */
 import { useState } from 'react';
 import { Box, Button, Chip, MenuItem, Paper, Select, Stack, TextField, ToggleButton, ToggleButtonGroup, Typography } from '@mui/material';
-import type { SessionStory } from '../lib/story';
-import { callsFor, challengeLink, Picks, savePicks, score, setPlayerName, useGame } from '../lib/game';
+import type { DriverRef, SessionStory } from '../lib/story';
+import { Call, callsFor, challengeLink, Picks, savePicks, score, setPlayerName, useGame } from '../lib/game';
 import { isHidden, isRevealed, sessionId } from '../lib/spoilers';
 import { loadStory } from '../lib/data';
 import { useAsync } from '../hooks';
@@ -67,46 +67,7 @@ export function PicksPanel({ story }: { story: SessionStory }) {
             Pick the {label.toLowerCase()} and answer the calls. Exact spot {10} pts, right driver wrong spot 5, each call 3.
             {kind === 'race' && !gridKnown && ' (Drivers are listed by team; reveal the qualifying first to see the grid.)'}
           </Typography>
-          <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} sx={{ mb: 1.5 }}>
-            {[0, 1, 2].map((i) => (
-              <Select
-                key={i}
-                size="small"
-                displayEmpty
-                value={draft.top[i] ?? ''}
-                onChange={(e) => {
-                  const raw = e.target.value as number | string;
-                  const pick = raw === '' ? null : Number(raw);
-                  // a driver can only be picked once: picking them again moves them
-                  setDraft((d) => ({ ...d, top: d.top.map((x, j) => (j === i ? pick : x === pick ? null : x)) }));
-                }}
-                sx={{ minWidth: 170 }}
-                renderValue={(v: number | string) => (v === '' ? <span style={{ color: colors.muted }}>P{i + 1}</span> : `P${i + 1} · ${drivers.get(v as number)?.name ?? v}`)}
-              >
-                {options.map((d) => (
-                  <MenuItem key={d.number} value={d.number}>
-                    <Box sx={{ width: 4, height: 14, bgcolor: d.color, mr: 1, borderRadius: 1 }} />
-                    {gridKnown ? `P${story.classification.find((r) => r.driver === d.number)?.grid ?? '?'} · ` : ''}
-                    {d.name}
-                    <Typography component="span" variant="caption" sx={{ color: colors.muted, ml: 1 }}>
-                      {d.team}
-                    </Typography>
-                  </MenuItem>
-                ))}
-              </Select>
-            ))}
-          </Stack>
-          <Stack spacing={0.75}>
-            {calls.map((c) => (
-              <Stack key={c.id} direction="row" alignItems="center" spacing={1.5}>
-                <ToggleButtonGroup size="small" exclusive value={draft.calls[c.id] ?? null} onChange={(_, v) => setDraft((d) => ({ ...d, calls: { ...d.calls, [c.id]: v } }))}>
-                  <ToggleButton value={true} sx={{ px: 1.5 }}>Yes</ToggleButton>
-                  <ToggleButton value={false} sx={{ px: 1.5 }}>No</ToggleButton>
-                </ToggleButtonGroup>
-                <Typography variant="body2">{c.question}</Typography>
-              </Stack>
-            ))}
-          </Stack>
+          <PicksEditor drivers={options} calls={calls} draft={draft} setDraft={setDraft} gridOf={gridKnown ? (n) => story.classification.find((r) => r.driver === n)?.grid ?? null : undefined} />
           <Button
             variant="contained"
             sx={{ mt: 2 }}
@@ -163,6 +124,55 @@ export function PicksPanel({ story }: { story: SessionStory }) {
         )
       )}
     </Paper>
+  );
+}
+
+/** The three position pickers and the yes/no calls. */
+export function PicksEditor({ drivers, calls, draft, setDraft, gridOf }: { drivers: DriverRef[]; calls: Call[]; draft: Picks; setDraft: (f: (d: Picks) => Picks) => void; gridOf?: (driver: number) => number | null }) {
+  const byNumber = new Map(drivers.map((d) => [d.number, d]));
+  return (
+    <>
+      <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} sx={{ mb: 1.5 }}>
+        {[0, 1, 2].map((i) => (
+          <Select
+            key={i}
+            size="small"
+            displayEmpty
+            value={draft.top[i] ?? ''}
+            onChange={(e) => {
+              const raw = e.target.value as number | string;
+              const pick = raw === '' ? null : Number(raw);
+              // a driver can only be picked once: picking them again moves them
+              setDraft((d) => ({ ...d, top: d.top.map((x, j) => (j === i ? pick : x === pick ? null : x)) }));
+            }}
+            sx={{ minWidth: 170 }}
+            renderValue={(v: number | string) => (v === '' ? <span style={{ color: colors.muted }}>P{i + 1}</span> : `P${i + 1} · ${byNumber.get(v as number)?.name ?? v}`)}
+          >
+            {drivers.map((d) => (
+              <MenuItem key={d.number} value={d.number}>
+                <Box sx={{ width: 4, height: 14, bgcolor: d.color, mr: 1, borderRadius: 1 }} />
+                {gridOf ? `P${gridOf(d.number) ?? '?'} · ` : ''}
+                {d.name}
+                <Typography component="span" variant="caption" sx={{ color: colors.muted, ml: 1 }}>
+                  {d.team}
+                </Typography>
+              </MenuItem>
+            ))}
+          </Select>
+        ))}
+      </Stack>
+      <Stack spacing={0.75}>
+        {calls.map((c) => (
+          <Stack key={c.id} direction="row" alignItems="center" spacing={1.5}>
+            <ToggleButtonGroup size="small" exclusive value={draft.calls[c.id] ?? null} onChange={(_, v) => setDraft((d) => ({ ...d, calls: { ...d.calls, [c.id]: v } }))}>
+              <ToggleButton value={true} sx={{ px: 1.5 }}>Yes</ToggleButton>
+              <ToggleButton value={false} sx={{ px: 1.5 }}>No</ToggleButton>
+            </ToggleButtonGroup>
+            <Typography variant="body2">{c.question}</Typography>
+          </Stack>
+        ))}
+      </Stack>
+    </>
   );
 }
 

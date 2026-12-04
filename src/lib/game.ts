@@ -80,21 +80,25 @@ export function useGame() {
 
 /** Spoiler-free yes/no calls for a session (they only use what's known beforehand). */
 export function callsFor(story: SessionStory): Call[] {
-  if (story.meta.kind === 'race') {
-    const starters = story.classification.filter((r) => r.status !== 'DNS').length || story.drivers.length;
+  return callsForKind(story.meta.kind === 'race' ? 'race' : 'qualifying', story.drivers.length);
+}
+
+/** The calls for a qualifying or race with `entries` cars, before anything has happened. */
+export function callsForKind(kind: 'race' | 'qualifying', entries: number): Call[] {
+  if (kind === 'race')
     return [
       { id: 'sc', question: 'Safety car or VSC at some point?' },
       { id: 'poleWins', question: 'Does the pole sitter win?' },
-      { id: 'finishers', question: `Do more than ${finishersLine(starters)} cars finish?` },
+      { id: 'finishers', question: `Do more than ${finishersLine(entries)} cars finish?` },
     ];
-  }
   return [
     { id: 'close', question: 'Is pole decided by less than 0.1s?' },
     { id: 'red', question: 'Any red flag?' },
   ];
 }
 
-const finishersLine = (starters: number) => Math.max(1, starters - 3);
+/** The "do more than N cars finish" line: the entry list minus three. */
+const finishersLine = (entries: number) => Math.max(1, entries - 3);
 
 // -- scoring ---------------------------------------------------------------------------
 
@@ -115,13 +119,12 @@ export const POINTS = { exact: 10, inTop3: 5, call: 3 };
 /** Answers to the calls, from the result. */
 function answers(story: SessionStory): Record<string, boolean | null> {
   if (story.meta.kind === 'race') {
-    const starters = story.classification.filter((r) => r.status !== 'DNS');
     const winner = story.classification.find((r) => r.position === 1);
     const finished = story.classification.filter((r) => r.status === 'Finished').length;
     return {
       sc: story.periods.some((p) => p.type === 'SC' || p.type === 'VSC'),
       poleWins: winner ? winner.grid === 1 : null,
-      finishers: finished > finishersLine(starters.length || story.drivers.length),
+      finishers: finished > finishersLine(story.drivers.length),
     };
   }
   const q3 = story.classification
@@ -190,4 +193,76 @@ export function importChallengeFromUrl(): { name: string; session: string } | nu
     window.history.replaceState(null, '', clean || '#/');
     return null;
   }
+}
+
+// -- weekend picks (made before the weekend, locked in by email) --------------------------
+
+/** Picks for a weekend cover its qualifying and race; both close when qualifying starts. */
+export const WEEKEND_CODES = ['Q', 'R'] as const;
+
+const INBOX_KEY = 'f1:picks-inbox';
+const SENT_KEY = 'f1:picks-sent';
+
+/** Where locked-in picks are emailed: the address the F1 Analysis emails come from. */
+export const picksInbox = (): string => read(INBOX_KEY, '');
+export function setPicksInbox(address: string) {
+  write(INBOX_KEY, address.trim());
+  emit();
+}
+
+/** Weekends whose picks were sent by email, and when (as of the last send). */
+export const sentWeekends = (): Record<string, string> => read(SENT_KEY, {});
+export function markSent(weekend: string) {
+  write(SENT_KEY, { ...sentWeekends(), [weekend]: new Date().toISOString() });
+  emit();
+}
+
+/**
+ * The pre-weekend email's link carries the picks inbox (?inbox=..., base64url),
+ * so the address never has to appear on the public site. Store it and clean the URL.
+ */
+export function importInboxFromUrl() {
+  const hash = window.location.hash;
+  const at = hash.indexOf('?inbox=');
+  if (at < 0) return;
+  try {
+    const address = fromBase64Url(hash.slice(at + 7).split('&')[0]);
+    if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(address)) setPicksInbox(address);
+  } catch {
+    // malformed link
+  }
+  window.history.replaceState(null, '', hash.slice(0, at) || '#/');
+}
+
+export interface WeekendEntry {
+  v: 1;
+  /** Player name. */
+  n: string;
+  /** Weekend, e.g. "2026/23". */
+  w: string;
+  /** Picks per session code. */
+  p: Record<string, Picks>;
+}
+
+export const ENTRY_PREFIX = 'F1PICKS1:';
+
+export const encodeEntry = (entry: WeekendEntry) => ENTRY_PREFIX + toBase64Url(JSON.stringify(entry));
+
+/** Read an entry back from an email body (used by the data build). */
+export function decodeEntry(text: string): WeekendEntry | null {
+  const m = text.match(/F1PICKS1:([A-Za-z0-9_-]+)/);
+  if (!m) return null;
+  try {
+    const e = JSON.parse(fromBase64Url(m[1])) as WeekendEntry;
+    return e?.v === 1 && typeof e.n === 'string' && /^\d{4}\/\d{1,2}$/.test(e.w) && e.p && typeof e.p === 'object' ? e : null;
+  } catch {
+    return null;
+  }
+}
+
+/** A mailto: link that sends the weekend's picks, readable by people and by the build. */
+export function picksMailto(inbox: string, entry: WeekendEntry, event: string, summary: string[]): string {
+  const subject = `F1 picks · ${entry.w} ${event} · ${entry.n}`;
+  const body = [`${entry.n}'s picks for the ${event}:`, '', ...summary, '', 'Just press Send. (Keep the code below: it is what gets scored.)', '', encodeEntry(entry)].join('\n');
+  return `mailto:${inbox}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
 }

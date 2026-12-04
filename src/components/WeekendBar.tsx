@@ -17,6 +17,7 @@ import { FIRST_YEAR } from '../lib/f1data';
 import { navigate, Route, routeHref, useAsync } from '../hooks';
 import { useSpoilers } from '../lib/spoilers';
 import { colors } from '../theme';
+import { picksCloseAt } from '../pages/WeekendPicksPage';
 
 const SHORT: Record<string, string> = { FP1: 'FP1', FP2: 'FP2', FP3: 'FP3', SQ: 'Sprint quali', S: 'Sprint', Q: 'Quali', R: 'Race' };
 const LAST_YEAR = new Date().getUTCFullYear();
@@ -31,7 +32,7 @@ export function defaultSession(e: SeasonEvent, now = Date.now()): string | null 
 /** ‹ 2026 · R22 Qatar GP ▾ ›: the one place to choose a weekend. */
 export function WeekendPicker({ route }: { route: Route }) {
   const year = route.page === 'latest' ? LAST_YEAR : route.year;
-  const round = route.page === 'session' ? route.round : null;
+  const round = route.page === 'session' || route.page === 'picks' ? route.round : null;
   const season = useAsync(() => loadSeason(year), `season-${year}`);
   const events = season.data?.events ?? [];
   const index = round == null ? -1 : events.findIndex((e) => e.round === round);
@@ -162,6 +163,16 @@ export function SessionChips({ year, round, code }: { year: number; round: numbe
           />
         );
       })}
+      {(picksCloseAt(event) ?? 0) > now && (
+        <Chip
+          label="🎯 Weekend picks"
+          component="a"
+          href={routeHref({ page: 'picks', year, round })}
+          clickable
+          variant="outlined"
+          sx={{ fontWeight: 600, borderColor: colors.accent }}
+        />
+      )}
     </Stack>
   );
 }
