@@ -144,6 +144,14 @@ export function emailConfigured(): boolean {
   return !!process.env.GMAIL_USER && !!process.env.GMAIL_APP_PASSWORD;
 }
 
+/** The Gmail sender and the recipients (EMAIL_TO, defaulting to the sender). */
+export function mailer() {
+  const user = process.env.GMAIL_USER!;
+  const to = (process.env.EMAIL_TO || user).split(',').map((a) => a.trim()).filter(Boolean);
+  const transport = nodemailer.createTransport({ service: 'gmail', auth: { user, pass: process.env.GMAIL_APP_PASSWORD } });
+  return { user, to, transport };
+}
+
 /** Send the email for each session not sent before. Returns how many sessions were emailed. */
 export async function sendSessionEmails(out: string, stories: SessionStory[], force = false): Promise<number> {
   if (!emailConfigured() || !stories.length) return 0;
@@ -151,9 +159,7 @@ export async function sendSessionEmails(out: string, stories: SessionStory[], fo
   const sent = await readSent(sentPath);
   const todo = force ? stories : stories.filter((s) => !sent.includes(`${s.meta.year}/${s.meta.round}/${s.meta.code}`));
   if (!todo.length) return 0;
-  const user = process.env.GMAIL_USER!;
-  const to = (process.env.EMAIL_TO || user).split(',').map((a) => a.trim()).filter(Boolean);
-  const transport = nodemailer.createTransport({ service: 'gmail', auth: { user, pass: process.env.GMAIL_APP_PASSWORD } });
+  const { user, to, transport } = mailer();
   let count = 0;
   for (const story of todo) {
     const mail = sessionEmail(story);

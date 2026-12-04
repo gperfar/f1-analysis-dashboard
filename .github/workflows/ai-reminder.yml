@@ -1,9 +1,11 @@
 name: Weekend AI reminder
 
-# A couple of days before each race weekend, open an issue assigned to the
-# repository owner, so GitHub emails them. Replying "yes" to that email (or
-# commenting "yes" on the issue) turns AI text on for the weekend; ignoring it
-# keeps the weekend free of API costs. See deploy.yml for the reply handling.
+# A couple of days before each race weekend, email the owner (through the
+# same Gmail sender as the session emails) asking whether to turn AI text on.
+# The email's button opens a pre-filled "AI: 2026/23" issue; submitting it
+# turns AI on for the weekend, ignoring it keeps the weekend free. A reminder
+# issue is opened too: it marks the weekend as asked (so the daily run never
+# emails twice) and commenting "yes" on it also works. See deploy.yml.
 
 on:
   schedule:
@@ -17,7 +19,15 @@ jobs:
   remind:
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
       - name: Open a reminder for the next race weekend
+        id: next
         env:
           GH_TOKEN: ${{ github.token }}
           OWNER: ${{ github.repository_owner }}
@@ -44,7 +54,7 @@ jobs:
           body=$(cat <<EOF
           **$name** is coming up. Do you want AI text for this weekend?
 
-          **Reply \`yes\` to this email** (or comment \`yes\` here) and, as each session finishes, the site will get:
+          **Comment \`yes\` here** (or use the button in the reminder email) and, as each session finishes, the site will get:
           - an AI recap of the $sessions
           - the spoiler-free teaser and a line per driver for the No Spoilers reveal
           - live-style commentary for "Watch it unfold"
@@ -58,3 +68,27 @@ jobs:
           EOF
           )
           gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" --body "$body" --assignee "$OWNER"
+          {
+            echo "year=$year"
+            echo "round=$round"
+            echo "name=$name"
+            echo "sprint=$sprint"
+            echo "start=$(printf '%s' "$next" | jq -r '.start | todate')"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Email the reminder
+        if: steps.next.outputs.round != ''
+        env:
+          GMAIL_USER: ${{ secrets.GMAIL_USER }}
+          GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
+          EMAIL_TO: ${{ secrets.EMAIL_TO }}
+          YEAR: ${{ steps.next.outputs.year }}
+          ROUND: ${{ steps.next.outputs.round }}
+          NAME: ${{ steps.next.outputs.name }}
+          SPRINT: ${{ steps.next.outputs.sprint }}
+          START: ${{ steps.next.outputs.start }}
+          REPO: ${{ github.repository }}
+          SITE_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          npx tsx scripts/reminder-email.ts
