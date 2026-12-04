@@ -260,9 +260,17 @@ export function decodeEntry(text: string): WeekendEntry | null {
   }
 }
 
-/** A mailto: link that sends the weekend's picks, readable by people and by the build. */
-export function picksMailto(inbox: string, entry: WeekendEntry, event: string, summary: string[]): string {
+/** The email that locks in a weekend's picks, readable by people and by the build. */
+export function picksEmail(inbox: string, entry: WeekendEntry, event: string, summary: string[]) {
   const subject = `F1 picks · ${entry.w} ${event} · ${entry.n}`;
   const body = [`${entry.n}'s picks for the ${event}:`, '', ...summary, '', 'Just press Send. (Keep the code below: it is what gets scored.)', '', encodeEntry(entry)].join('\n');
-  return `mailto:${inbox}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+  const q = (k: string, v: string) => `${k}=${encodeURIComponent(v)}`;
+  return {
+    subject,
+    body,
+    /** Opens the default mail app (works on phones; on a computer only if a mail app is set up). */
+    mailto: `mailto:${inbox}?${q('subject', subject)}&${q('body', body)}`,
+    /** Opens Gmail's compose window in the browser. */
+    gmail: `https://mail.google.com/mail/?view=cm&fs=1&${q('to', inbox)}&${q('su', subject)}&${q('body', body)}`,
+  };
 }

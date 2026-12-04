@@ -10,7 +10,7 @@ import { Alert, Box, Button, Chip, Container, Paper, Stack, TextField, Typograph
 import type { DriverRef, SeasonEvent } from '../lib/story';
 import { loadSeason, loadStory } from '../lib/data';
 import { routeHref, useAsync } from '../hooks';
-import { callsForKind, markSent, Picks, picksInbox, picksMailto, savePicks, sentWeekends, setPicksInbox, setPlayerName, useGame, WEEKEND_CODES } from '../lib/game';
+import { callsForKind, markSent, Picks, picksInbox, picksEmail, savePicks, sentWeekends, setPicksInbox, setPlayerName, useGame, WEEKEND_CODES } from '../lib/game';
 import { sessionId } from '../lib/spoilers';
 import { ErrorBox, Loading } from '../components/ui';
 import { PicksEditor } from '../components/Predictions';
@@ -93,6 +93,7 @@ function Picker({ year, event, drivers }: { year: number; event: SeasonEvent; dr
   const [drafts, setDrafts] = useState<Record<string, Picks>>(() => Object.fromEntries(codes.map((c) => [c, mine[sessionId(year, event.round, c)] ?? empty()])));
   const [nameDraft, setNameDraft] = useState(name);
   const [inboxDraft, setInboxDraft] = useState(picksInbox());
+  const [copied, setCopied] = useState(false);
   const sent = sentWeekends()[weekend];
   const byNumber = useMemo(() => new Map(drivers.map((d) => [d.number, d])), [drivers]);
   const calls = (c: string) => callsForKind(LABEL[c].kind, drivers.length);
@@ -111,7 +112,7 @@ function Picker({ year, event, drivers }: { year: number; event: SeasonEvent; dr
     ];
   });
   const at = new Date().toISOString();
-  const mailto = ready ? picksMailto(inbox, { v: 1, n: player, w: weekend, p: Object.fromEntries(codes.map((c) => [c, { ...drafts[c], at }])) }, event.name, summary) : undefined;
+  const mail = ready ? picksEmail(inbox, { v: 1, n: player, w: weekend, p: Object.fromEntries(codes.map((c) => [c, { ...drafts[c], at }])) }, event.name, summary) : undefined;
 
   const lockIn = () => {
     for (const c of codes) savePicks(sessionId(year, event.round, c), { ...drafts[c], at });
@@ -136,8 +137,8 @@ function Picker({ year, event, drivers }: { year: number; event: SeasonEvent; dr
 
       {sent && (
         <Alert severity="success" sx={{ mb: 2 }}>
-          Sent {new Date(sent).toLocaleString(undefined, { weekday: 'short', hour: '2-digit', minute: '2-digit' })}.{' '}
-          {closed ? 'Good luck!' : 'Changed your mind? Edit and send again: the last email before qualifying counts.'}
+          Picks saved, email drafted {new Date(sent).toLocaleString(undefined, { weekday: 'short', hour: '2-digit', minute: '2-digit' })}.{' '}
+          {closed ? 'Good luck!' : 'Make sure you pressed Send. Changed your mind? Edit and send again: the last email before qualifying counts.'}
         </Alert>
       )}
 
@@ -177,11 +178,33 @@ function Picker({ year, event, drivers }: { year: number; event: SeasonEvent; dr
               />
             )}
           </Stack>
-          <Button variant="contained" size="large" disabled={!ready} href={mailto} onClick={lockIn} sx={{ textTransform: 'none', fontWeight: 700 }}>
-            {sent ? 'Send my new picks 📧' : 'Lock in by email 📧'}
-          </Button>
+          <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} alignItems={{ sm: 'center' }}>
+            <Button variant="contained" size="large" disabled={!ready} href={mail?.gmail} target="_blank" rel="noopener" onClick={lockIn} sx={{ textTransform: 'none', fontWeight: 700 }}>
+              {sent ? 'Send my new picks with Gmail 📧' : 'Lock in with Gmail 📧'}
+            </Button>
+            <Button variant="outlined" color="inherit" disabled={!ready} href={mail?.mailto} onClick={lockIn} sx={{ textTransform: 'none' }}>
+              Other mail app
+            </Button>
+            <Button
+              color="inherit"
+              disabled={!ready}
+              onClick={async () => {
+                if (!mail) return;
+                lockIn();
+                try {
+                  await navigator.clipboard.writeText(`To: ${inbox}\nSubject: ${mail.subject}\n\n${mail.body}`);
+                  setCopied(true);
+                } catch {
+                  // clipboard blocked
+                }
+              }}
+              sx={{ textTransform: 'none', color: colors.muted }}
+            >
+              {copied ? 'Copied ✓' : 'Copy instead'}
+            </Button>
+          </Stack>
           <Typography variant="body2" sx={{ color: colors.muted, mt: 1 }}>
-            Opens your mail app with the picks written out: just press Send. They're also saved on this device.
+            Opens an email with the picks written out: just press Send. No mail app? Copy it and send it from anywhere. They're also saved on this device.
           </Typography>
         </Paper>
       )}
