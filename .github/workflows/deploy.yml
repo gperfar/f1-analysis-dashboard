@@ -5,7 +5,10 @@ on:
     branches: [main]
   schedule:
     # Every 4 hours: picks up new sessions and keeps back-filling older ones.
-    - cron: '17 */4 * * *'
+    # hourly from Friday to Monday so session emails go out soon after the flag,
+    # every four hours the rest of the week
+    - cron: '17 * * * 5,6,0,1'
+    - cron: '17 */4 * * 2,3,4'
   workflow_dispatch:
     inputs:
       budget_minutes:

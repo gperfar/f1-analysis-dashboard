@@ -44,8 +44,10 @@ const YEARS = (args.get('years') ?? '')
   .map(Number);
 if (!YEARS.length) for (let y = currentYear; y >= FIRST_YEAR; y--) YEARS.push(y);
 
-// Sessions are final (won't change) this long after they end.
-const FINAL_AFTER_MS = 3 * 3600_000;
+// A session is first built this long after it ends (OpenF1 has it all by then), which
+// sends its email; it's rebuilt once after FINAL_AFTER_MS to pick up late penalties.
+const BUILD_AFTER_MS = 1 * 3600_000;
+const FINAL_AFTER_MS = 4 * 3600_000;
 const TELEMETRY_CODES = new Set(['R', 'S', 'Q', 'SQ']);
 // Energy analysis downloads every driver's full car data (~6 MB each), so only races and sprints.
 const ENERGY_CODES = new Set(['R', 'S']);
@@ -94,7 +96,7 @@ async function main() {
         });
         for (const s of e.sessions) {
           const end = Date.parse(s.dateEnd);
-          if (end < Date.now() - FINAL_AFTER_MS) todo.push({ year, round: e.round, code: s.code, end });
+          if (end < Date.now() - BUILD_AFTER_MS) todo.push({ year, round: e.round, code: s.code, end });
         }
       }
       console.log(`✓ ${year} season (${season.events.length} events)`);
@@ -135,7 +137,9 @@ async function main() {
     const label = `${s.year} R${s.round} ${s.code}`;
     try {
       let story = await readJson<SessionStory>(`${base}.json`);
-      const needsStory = !story || story.version !== STORY_VERSION;
+      // built before the result was final (stewards' decisions can come hours later): build once more
+      const provisional = !!story && Date.parse(story.builtAt) < s.end + FINAL_AFTER_MS && Date.now() >= s.end + FINAL_AFTER_MS;
+      const needsStory = !story || story.version !== STORY_VERSION || provisional;
       const wantsAi = aiFor(s.year, s.round, s.code);
       const needsCommentary = kindOf(s.code) === 'race' && !story?.reveal?.commentary;
       const needsAi = wantsAi && (!story?.aiSummary || !story?.reveal || needsCommentary);
@@ -152,15 +156,18 @@ async function main() {
         skipped++;
         continue;
       }
+      let changed = false;
       if (needsStory) {
-        const previousRecap = story?.aiSummary;
-        const previousReveal = story?.reveal;
+        const previous = story;
         story = await buildStory(s.year, s.round, s.code);
-        // don't pay for them twice
-        if (previousRecap) story.aiSummary = previousRecap;
-        if (previousReveal) story.reveal = previousReveal;
+        // keep the AI text (don't pay twice), unless a late change moved the result it describes
+        const order = (x: SessionStory) => x.classification.map((r) => `${r.driver}:${r.position}:${r.status}`).join();
+        changed = provisional && !!previous && order(previous) !== order(story);
+        if (changed) console.log(`  ${label}: the result changed since the first build`);
+        if (previous?.aiSummary && !changed) story.aiSummary = previous.aiSummary;
+        if (previous?.reveal && !changed) story.reveal = previous.reveal;
       }
-      if (needsAi && story) {
+      if ((needsAi || (changed && wantsAi)) && story) {
         if (!story.aiSummary) {
           try {
             const text = await aiSummary(story);

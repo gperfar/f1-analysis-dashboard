@@ -75,7 +75,7 @@ export function sessionEmail(story: SessionStory): EmailContent {
   const buttons = [
     { label: kind === 'race' ? 'Reveal the result' : 'Reveal the grid', href: `${base}/reveal`, primary: true },
     ...(kind === 'race' && story.circuit ? [{ label: '▶ Watch it unfold', href: `${base}/unfold`, primary: false }] : []),
-    { label: '🎯 Make your picks', href: `${base}/picks`, primary: false },
+    { label: '🎯 See your picks', href: `${base}/picks`, primary: false },
   ];
   const button = (b: (typeof buttons)[number]) =>
     `<a href="${esc(b.href)}" style="display:inline-block;margin:0 8px 10px 0;padding:12px 18px;border-radius:8px;font-weight:700;font-size:15px;text-decoration:none;${b.primary ? `background:${ACCENT};color:#ffffff;` : 'background:#24242b;color:#f2f2f5;border:1px solid #3a3a44;'}">${esc(b.label)}</a>`;

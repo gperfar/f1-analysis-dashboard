@@ -79,21 +79,23 @@ export function useGame() {
 // -- questions -------------------------------------------------------------------------
 
 /** Spoiler-free yes/no calls for a session (they only use what's known beforehand). */
+const SESSION_WORDS: Record<string, string> = { R: 'the race', S: 'the sprint', Q: 'qualifying', SQ: 'sprint qualifying' };
+
 export function callsFor(story: SessionStory): Call[] {
-  return callsForKind(story.meta.kind === 'race' ? 'race' : 'qualifying', story.drivers.length);
+  return callsForKind(story.meta.kind === 'race' ? 'race' : 'qualifying', story.drivers.length, SESSION_WORDS[story.meta.code]);
 }
 
 /** The calls for a qualifying or race with `entries` cars, before anything has happened. */
-export function callsForKind(kind: 'race' | 'qualifying', entries: number): Call[] {
+export function callsForKind(kind: 'race' | 'qualifying', entries: number, session = kind === 'race' ? 'the race' : 'qualifying'): Call[] {
   if (kind === 'race')
     return [
-      { id: 'sc', question: 'Safety car or VSC at some point?' },
-      { id: 'poleWins', question: 'Does the pole sitter win?' },
-      { id: 'finishers', question: `Do more than ${finishersLine(entries)} cars finish?` },
+      { id: 'sc', question: `Safety car or VSC in ${session}?` },
+      { id: 'poleWins', question: `Does the pole sitter win ${session}?` },
+      { id: 'finishers', question: `Do more than ${finishersLine(entries)} cars finish ${session}?` },
     ];
   return [
-    { id: 'close', question: 'Is pole decided by less than 0.1s?' },
-    { id: 'red', question: 'Any red flag?' },
+    { id: 'close', question: `Is pole in ${session} decided by less than 0.1s?` },
+    { id: 'red', question: `Any red flag in ${session}?` },
   ];
 }
 

@@ -19,7 +19,7 @@ export interface Watchability {
 
 export function watchability(story: SessionStory): Watchability {
   const reasons: string[] = [];
-  let score = 4;
+  let score = 3;
   const rain = !!story.meta.weather?.rain;
   const reds = story.periods.filter((p) => p.type === 'RED').length;
   if (story.meta.kind === 'race') {
