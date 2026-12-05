@@ -140,6 +140,19 @@ async function readSent(path: string): Promise<string[]> {
   }
 }
 
+/** Whether an email with this id (e.g. "wrapped/2026") went out before. */
+export async function wasSent(out: string, id: string): Promise<boolean> {
+  return (await readSent(join(out, 'emails-sent.json'))).includes(id);
+}
+
+export async function markSent(out: string, id: string) {
+  const path = join(out, 'emails-sent.json');
+  const sent = await readSent(path);
+  if (!sent.includes(id)) sent.push(id);
+  await mkdir(dirname(path), { recursive: true });
+  await writeFile(path, JSON.stringify({ sessions: sent.slice(-300) }));
+}
+
 export function emailConfigured(): boolean {
   return !!process.env.GMAIL_USER && !!process.env.GMAIL_APP_PASSWORD;
 }

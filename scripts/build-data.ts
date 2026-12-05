@@ -26,6 +26,8 @@ import { aiReveal, aiSummary } from './ai-summary';
 import { collectVideos } from './videos';
 import { collectPress, SessionRef } from './press';
 import { aiAllowed, loadRequests } from './ai-requests';
+import { writeWrapped } from './wrapped';
+import { sendWrappedEmail } from './wrapped-email';
 import { EMAIL_CODES, EMAIL_WINDOW_MS, emailConfigured, sendSessionEmails } from './email';
 import type { EventRef } from '../src/lib/videos';
 
@@ -191,6 +193,16 @@ async function main() {
     }
   }
 
+  // Season Wrapped: re-tallied from the stories every run (it takes well under a second)
+  for (const year of YEARS) {
+    try {
+      const w = await writeWrapped(OUT, year);
+      if (w) console.log(`✓ ${year} wrapped (${w.racesRun} races${w.complete ? ', season complete' : ''})`);
+    } catch (e) {
+      console.warn(`✗ ${year} wrapped: ${(e as Error).message}`);
+    }
+  }
+
   // "Ready to reveal" emails for sessions that just finished (spoiler-free)
   if (emailConfigured()) {
     try {
@@ -201,6 +213,14 @@ async function main() {
       const sent = await sendSessionEmails(OUT, stories);
       if (sent) console.log(`✓ emails: ${sent} session${sent > 1 ? 's' : ''}`);
       // a manual re-send (workflow input), whatever its age or whether it went out before
+      // "Your Wrapped is ready": the Monday after the season finale (or "2025/wrapped" to re-send)
+      const resendWrapped = process.env.RESEND_EMAIL?.trim().toLowerCase().match(/^(\d{4})\/wrapped$/);
+      for (const year of YEARS) {
+        const force = resendWrapped?.[1] === String(year);
+        const result = await sendWrappedEmail(OUT, year, force);
+        if (result === 'sent') console.log(`✓ emails: ${year} wrapped`);
+        else if (force) console.warn(`✗ emails: couldn't send the ${year} wrapped (${result})`);
+      }
       const resend = process.env.RESEND_EMAIL?.trim().toUpperCase().match(/^(\d{4})\/(\d{1,2})\/([A-Z0-9]{1,3})$/);
       if (resend) {
         const story = await readJson<SessionStory>(join(OUT, resend[1], resend[2], `${resend[3]}.json`));

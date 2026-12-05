@@ -12,6 +12,7 @@ import { theme } from './theme';
 import { setOwner } from './lib/owner';
 import { importChallengeFromUrl, importInboxFromUrl } from './lib/game';
 import WeekendPicksPage from './pages/WeekendPicksPage';
+import WrappedPage from './pages/WrappedPage';
 
 export default function App() {
   // a friend's challenge link: store their picks, tell the user, clean the URL
@@ -36,6 +37,7 @@ export default function App() {
       <Snackbar open={!!challenge} autoHideDuration={7000} onClose={() => setChallenge(null)} message={challenge} anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }} />
       {route.page === 'session' && <SessionPage key={`${route.year}/${route.round}/${route.code}`} year={route.year} round={route.round} code={route.code} tab={route.tab} />}
       {route.page === 'picks' && <WeekendPicksPage key={`${route.year}/${route.round}`} year={route.year} round={route.round} />}
+      {route.page === 'wrapped' && <WrappedPage key={route.year} year={route.year} />}
       {/* room for the phone bottom bar */}
       <Box sx={{ height: { xs: 72, md: 0 } }} />
       <BottomNav route={route} />

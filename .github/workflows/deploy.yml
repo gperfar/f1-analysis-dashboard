@@ -15,7 +15,7 @@ on:
         description: 'Turn on AI text for a session (2026/22/R) or a whole weekend (2026/23)'
         default: ''
       resend_email:
-        description: 'Send the "ready to reveal" email for a session again (2026/22/R)'
+        description: 'Send an email again: a session (2026/22/R) or a season Wrapped (2025/wrapped)'
         default: ''
   # AI text is only written on request. The owner asks by opening an issue
   # titled "AI: 2026/22/R" (the site's "Get the AI magic" button), or by

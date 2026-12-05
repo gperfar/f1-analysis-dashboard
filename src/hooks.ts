@@ -8,18 +8,21 @@ import { subscribeProgress, Progress } from './lib/openf1';
 //   #/2026/20/R             -> session story
 //   #/2026/20/R/telemetry   -> one tab of it
 //   #/2026/23/picks         -> weekend picks (before qualifying)
+//   #/2025/wrapped          -> the season's Wrapped cards
 
 export type Route =
   | { page: 'latest' }
   | { page: 'season'; year: number }
   | { page: 'session'; year: number; round: number; code: string; tab?: string }
-  | { page: 'picks'; year: number; round: number };
+  | { page: 'picks'; year: number; round: number }
+  | { page: 'wrapped'; year: number };
 
 export function parseRoute(hash: string): Route {
   // anything after '?' (e.g. a challenge link's ?c=...) isn't part of the route
   const parts = hash.replace(/^#\/?/, '').split('?')[0].split('/').filter(Boolean);
   const [year, round, code, tab] = parts;
   if (year && /^\d{4}$/.test(year)) {
+    if (round?.toLowerCase() === 'wrapped') return { page: 'wrapped', year: +year };
     if (round && /^\d+$/.test(round) && code?.toLowerCase() === 'picks') return { page: 'picks', year: +year, round: +round };
     if (round && /^\d+$/.test(round)) return { page: 'session', year: +year, round: +round, code: (code ?? 'R').toUpperCase(), ...(tab ? { tab: tab.toLowerCase() } : {}) };
     return { page: 'season', year: +year };
@@ -29,6 +32,7 @@ export function parseRoute(hash: string): Route {
 
 export function routeHref(route: Route): string {
   if (route.page === 'season') return `#/${route.year}`;
+  if (route.page === 'wrapped') return `#/${route.year}/wrapped`;
   if (route.page === 'picks') return `#/${route.year}/${route.round}/picks`;
   if (route.page === 'session') return `#/${route.year}/${route.round}/${route.code}${route.tab && route.tab !== 'story' ? `/${route.tab}` : ''}`;
   return '#/';

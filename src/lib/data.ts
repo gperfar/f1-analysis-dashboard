@@ -9,6 +9,7 @@ import { apiDate, DataError, parseDate, telemetryFromRows } from './f1data';
 import { openf1Get, Row } from './openf1';
 import { VideoIndex, VideoRef, VIDEOS_VERSION } from './videos';
 import { PRESS_VERSION, SessionPress } from './press';
+import { WRAPPED_VERSION, WrappedData } from './wrapped';
 
 const DATA_BASE = './data';
 
@@ -37,6 +38,15 @@ function once<T>(key: string, load: () => Promise<T>): Promise<T> {
 
 export function loadSeason(year: number): Promise<SeasonStory> {
   return once(`season:${year}`, async () => (await precomputed<SeasonStory>(`${year}/season.json`)) ?? buildSeason(year));
+}
+
+/** The season's Wrapped numbers (built with the data; there's no live fallback). */
+export function loadWrapped(year: number): Promise<WrappedData> {
+  return once(`wrapped:${year}`, async () => {
+    const data = await precomputed<WrappedData>(`${year}/wrapped.json`, WRAPPED_VERSION);
+    if (!data) throw new Error(`The ${year} Wrapped isn't ready yet.`);
+    return data;
+  });
 }
 
 export function loadStory(year: number, round: number, code: string): Promise<SessionStory> {
