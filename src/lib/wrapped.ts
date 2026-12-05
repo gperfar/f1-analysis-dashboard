@@ -338,3 +338,10 @@ export function buildWrapped({ season, stories, previousStarts }: WrappedInput):
     drivers: [...tally.values()].filter((d) => d.starts > 0).sort((a, b) => (a.position ?? 99) - (b.position ?? 99)),
   };
 }
+
+/** The season's final race weekend, once its race has finished (when Wrapped can open); else null. */
+export function wrappedFinale<E extends { round: number; sessions: { code: string; dateEnd: string }[] }>(events: E[], now = Date.now()): E | null {
+  const last = [...events].reverse().find((e) => e.sessions.some((s) => s.code === 'R'));
+  const race = last?.sessions.find((s) => s.code === 'R');
+  return last && race && Date.parse(race.dateEnd) < now ? last : null;
+}

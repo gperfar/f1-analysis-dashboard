@@ -876,3 +876,11 @@ export async function buildSeason(year: number): Promise<SeasonStory> {
     },
   };
 }
+
+/** Everything after the first name ("Nyck De Vries" → "De Vries"), for sorting driver lists. */
+export const driverLastName = (name: string) => name.split(' ').slice(1).join(' ') || name;
+
+/** Driver lists in pickers: alphabetical by last name. */
+export function byLastName<D extends { name: string }>(a: D, b: D) {
+  return driverLastName(a.name).localeCompare(driverLastName(b.name), 'en', { sensitivity: 'base' }) || a.name.localeCompare(b.name, 'en', { sensitivity: 'base' });
+}

@@ -8,6 +8,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Alert, Box, Button, Chip, Container, Paper, Stack, TextField, Typography } from '@mui/material';
 import type { DriverRef, SeasonEvent } from '../lib/story';
+import { byLastName } from '../lib/story';
 import { loadSeason, loadStory } from '../lib/data';
 import { routeHref, useAsync } from '../hooks';
 import { callsForKind, markSent, Picks, picksInbox, picksEmail, savePicks, sentWeekends, setPicksInbox, setPlayerName, useGame, WEEKEND_CODES } from '../lib/game';
@@ -51,7 +52,7 @@ async function entryList(year: number, round: number, events: SeasonEvent[]): Pr
   for (const [y, r, c] of tries) {
     try {
       const story = await loadStory(y, r, c);
-      if (story.drivers.length) return [...story.drivers].sort((a, b) => a.team.localeCompare(b.team) || a.name.localeCompare(b.name));
+      if (story.drivers.length) return [...story.drivers].sort(byLastName);
     } catch {
       // try the next one
     }

@@ -2,6 +2,7 @@
  * Getting around a weekend:
  * - WeekendPicker sits in the top bar: ‹ 2026 · R22 Qatar GP ▾ › with the
  *   previous / next weekend arrows and a menu of every weekend (any year).
+ *   Once the final race is run, the season's Wrapped is its last "weekend".
  * - SessionChips sit under the session title: the weekend's sessions, with a
  *   🔒 while a result is hidden.
  */
@@ -18,6 +19,7 @@ import { navigate, Route, routeHref, useAsync } from '../hooks';
 import { useSpoilers } from '../lib/spoilers';
 import { colors } from '../theme';
 import { picksCloseAt } from '../pages/WeekendPicksPage';
+import { wrappedFinale } from '../lib/wrapped';
 
 const SHORT: Record<string, string> = { FP1: 'FP1', FP2: 'FP2', FP3: 'FP3', SQ: 'Sprint quali', S: 'Sprint', Q: 'Quali', R: 'Race' };
 const LAST_YEAR = new Date().getUTCFullYear();
@@ -39,17 +41,25 @@ export function WeekendPicker({ route }: { route: Route }) {
   const event = index >= 0 ? events[index] : undefined;
   const now = Date.now();
 
-  const neighbour = (step: number) => {
-    if (index < 0) return null;
-    for (let i = index + step; i >= 0 && i < events.length; i += step) {
+  const isWrapped = route.page === 'wrapped';
+  const finale = wrappedFinale(events, now);
+  const wrappedHref = routeHref({ page: 'wrapped', year });
+  const sessionHref = (r: number, code: string) => routeHref({ page: 'session', year, round: r, code });
+
+  type Target = { label: string; href: string } | null;
+  const neighbour = (step: number): Target => {
+    const from = isWrapped ? events.length : index;
+    if (from < 0) return null;
+    for (let i = from + step; i >= 0 && i < events.length; i += step) {
       const code = defaultSession(events[i], now);
-      if (code) return { e: events[i], code };
+      if (code) return { label: events[i].name, href: sessionHref(events[i].round, code) };
     }
+    // past the finale: the season's Wrapped
+    if (step > 0 && !isWrapped && finale) return { label: `${year} Wrapped`, href: wrappedHref };
     return null;
   };
   const prev = neighbour(-1);
   const next = neighbour(1);
-  const sessionHref = (r: number, code: string) => routeHref({ page: 'session', year, round: r, code });
 
   // The menu can browse another year without leaving the page.
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
@@ -57,12 +67,13 @@ export function WeekendPicker({ route }: { route: Route }) {
   useEffect(() => setMenuYear(year), [year]);
   const menuSeason = useAsync(() => loadSeason(menuYear), `season-${menuYear}`);
   const close = () => setAnchor(null);
+  const menuFinale = wrappedFinale(menuSeason.data?.events ?? [], now);
 
-  const arrow = (target: typeof prev, label: string, icon: React.ReactNode) =>
-    round != null && (
-      <Tooltip title={target ? `${label}: ${target.e.name}` : ''}>
+  const arrow = (target: Target, label: string, icon: React.ReactNode) =>
+    (round != null || isWrapped) && (
+      <Tooltip title={target ? `${label}: ${target.label}` : ''}>
         <span>
-          <IconButton size="small" disabled={!target} href={target ? sessionHref(target.e.round, target.code) : undefined} aria-label={`${label} weekend`}>
+          <IconButton size="small" disabled={!target} href={target?.href} aria-label={`${label} weekend`}>
             {icon}
           </IconButton>
         </span>
@@ -81,7 +92,9 @@ export function WeekendPicker({ route }: { route: Route }) {
         <Box component="span" sx={{ color: colors.muted, fontWeight: 500, mr: 0.75, display: event ? { xs: 'none', sm: 'inline' } : 'inline' }}>
           {year}
         </Box>
-        {event ? (
+        {isWrapped ? (
+          <Box component="span">🎁 Wrapped</Box>
+        ) : event ? (
           <Box component="span" sx={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>
             <Box component="span" sx={{ display: { xs: 'none', sm: 'inline' }, color: colors.muted, fontWeight: 500 }}>· </Box>
             R{event.round} {short(event.name)}
@@ -129,6 +142,20 @@ export function WeekendPicker({ route }: { route: Route }) {
             </MenuItem>
           );
         })}
+        {menuFinale && <Divider />}
+        {menuFinale && (
+          <MenuItem
+            selected={isWrapped && menuYear === year}
+            onClick={() => {
+              close();
+              navigate({ page: 'wrapped', year: menuYear });
+            }}
+            sx={{ fontWeight: 700 }}
+          >
+            <Box component="span" sx={{ width: 36, flexShrink: 0 }}>🎁</Box>
+            {menuYear} Wrapped
+          </MenuItem>
+        )}
       </Menu>
     </Stack>
   );
@@ -163,6 +190,9 @@ export function SessionChips({ year, round, code }: { year: number; round: numbe
           />
         );
       })}
+      {wrappedFinale(season.data?.events ?? [], now)?.round === round && (
+        <Chip label="🎁 Wrapped" component="a" href={routeHref({ page: 'wrapped', year })} clickable variant="outlined" sx={{ fontWeight: 600, borderColor: colors.accent }} />
+      )}
       {(picksCloseAt(event) ?? 0) > now && (
         <Chip
           label="🎯 Weekend picks"

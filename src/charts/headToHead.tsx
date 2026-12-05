@@ -7,6 +7,7 @@ import { useMemo } from 'react';
 import { Box, MenuItem, Select, Table, TableBody, TableCell, TableHead, TableRow, Typography } from '@mui/material';
 import Plot from '../components/Plot';
 import type { Circuit, DriverRef, SessionStory, TelemetryLap, TelemetrySet } from '../lib/story';
+import { byLastName } from '../lib/story';
 import { alignedDistance, cornerMetrics, energyZones, lapTimeline, perimeterMeters, Zone } from '../lib/telemetryAnalysis';
 import { formatTime } from '../lib/narrative';
 import { focusOpacity, useFocus } from '../hooks';
@@ -28,7 +29,8 @@ const lapLength = (la: TelemetryLap, lb: TelemetryLap) => (la.distance[la.distan
 export function DriverPicker({ story, value, onChange, exclude }: { story: SessionStory; value: number; onChange: (n: number) => void; exclude?: number }) {
   return (
     <Select size="small" value={value} onChange={(e) => onChange(Number(e.target.value))} sx={{ minWidth: 150 }}>
-      {story.drivers
+      {[...story.drivers]
+        .sort(byLastName)
         .filter((d) => d.number !== exclude)
         .map((d) => (
           <MenuItem key={d.number} value={d.number}>

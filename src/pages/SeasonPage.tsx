@@ -1,4 +1,6 @@
 import { picksCloseAt } from './WeekendPicksPage';
+import { wrappedFinale } from '../lib/wrapped';
+import { routeHref } from '../hooks';
 import { Box, Card, CardActionArea, Chip, Container, Paper, Stack, ToggleButton, ToggleButtonGroup, Typography } from '@mui/material';
 import { useEffect, useState } from 'react';
 import Plot from '../components/Plot';
@@ -201,12 +203,27 @@ function Hub({ season, hiddenRounds }: { season: SeasonStory; hiddenRounds: Set<
               {next.sessions.some((s) => s.code === 'S') && ' · Sprint weekend'}
             </Typography>
           </Card>
+        ) : wrappedFinale(season.events, now) ? (
+          // no champion's name here: the finale may still be hidden
+          <Card sx={{ background: `linear-gradient(135deg, ${colors.accent} 0%, #7a0300 100%)`, border: 'none' }}>
+            <CardActionArea href={routeHref({ page: 'wrapped', year: season.year })} sx={{ p: 2, height: '100%' }}>
+              <Typography variant="overline" sx={{ color: 'rgba(255,255,255,0.8)' }}>
+                Season complete
+              </Typography>
+              <Typography variant="h5" sx={{ lineHeight: 1.2, color: '#fff' }}>
+                🎁 {season.year < new Date().getUTCFullYear() ? `Relive ${season.year}: open the Wrapped` : `Your ${season.year} Wrapped is ready`}
+              </Typography>
+              <Typography variant="body2" sx={{ color: 'rgba(255,255,255,0.85)', mt: 0.5 }}>
+                The champion, the title fight, the drives of the year and your driver, in cards to swipe through →
+              </Typography>
+            </CardActionArea>
+          </Card>
         ) : (
           <Card sx={{ p: 2 }}>
             <Typography variant="overline" sx={{ color: colors.muted }}>
               Season complete
             </Typography>
-            <Typography variant="h5">{driverRows[0] ? `${drivers.get(driverRows[0].driver)?.name} is champion` : 'All races run'}</Typography>
+            <Typography variant="h5">All races run</Typography>
           </Card>
         )}
       </Box>

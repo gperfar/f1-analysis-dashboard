@@ -14,6 +14,7 @@ import ChevronRightIcon from '@mui/icons-material/ChevronRight';
 import { loadSeason, loadStory, loadWrapped } from '../lib/data';
 import type { DriverSeason, WrappedData } from '../lib/wrapped';
 import type { SeasonStory } from '../lib/story';
+import { byLastName } from '../lib/story';
 import { navigate, routeHref, useAsync } from '../hooks';
 import { useSpoilers } from '../lib/spoilers';
 import { friendsPicks, myPicks, playerName, score } from '../lib/game';
@@ -913,7 +914,7 @@ function DriverPicker({ data, onPick, onSkip }: { data: WrappedData; onPick: (co
       </Big>
       <Small sx={{ mt: cq(1.5) }}>They get a card of their own at the end.</Small>
       <Box data-nocard sx={{ mt: cq(5), display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: cq(3), overflowY: 'auto', minHeight: 0, flex: 1, alignContent: 'start', pb: cq(2) }}>
-        {data.drivers.map((d) => (
+        {[...data.drivers].sort(byLastName).map((d) => (
           <Box key={d.number} component="button" onClick={() => onPick(d.code)} sx={{ all: 'unset', cursor: 'pointer', textAlign: 'center', borderRadius: cq(2), p: cq(1), '&:hover, &:focus-visible': { bgcolor: 'rgba(255,255,255,0.1)' } }}>
             <Box sx={{ display: 'flex', justifyContent: 'center' }}>
               <Headshot d={d} size={15} ring={d.color} />

@@ -5,6 +5,7 @@
 import { useState } from 'react';
 import { Box, Button, Chip, MenuItem, Paper, Select, Stack, TextField, ToggleButton, ToggleButtonGroup, Typography } from '@mui/material';
 import type { DriverRef, SessionStory } from '../lib/story';
+import { byLastName } from '../lib/story';
 import { Call, callsFor, challengeLink, Picks, savePicks, score, setPlayerName, useGame } from '../lib/game';
 import { isHidden, isRevealed, sessionId } from '../lib/spoilers';
 import { loadStory } from '../lib/data';
@@ -32,7 +33,7 @@ export function PicksPanel({ story }: { story: SessionStory }) {
       const gb = story.classification.find((r) => r.driver === b.number)?.grid ?? 99;
       return ga - gb;
     }
-    return a.team.localeCompare(b.team) || a.name.localeCompare(b.name);
+    return byLastName(a, b);
   });
   const rivals = Object.entries(friends).filter(([, s]) => s[id]).map(([n]) => n);
   const label = kind === 'race' ? 'Podium' : 'Top three';
