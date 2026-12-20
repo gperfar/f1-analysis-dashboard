@@ -10,6 +10,7 @@ import { openf1Get, Row } from './openf1';
 import { VideoIndex, VideoRef, VIDEOS_VERSION } from './videos';
 import { PRESS_VERSION, SessionPress } from './press';
 import { WRAPPED_VERSION, WrappedData } from './wrapped';
+import { ChampionshipData, CHAMPIONSHIP_VERSION } from './championship';
 
 const DATA_BASE = './data';
 
@@ -47,6 +48,11 @@ export function loadWrapped(year: number): Promise<WrappedData> {
     if (!data) throw new Error(`The ${year} Wrapped isn't ready yet.`);
     return data;
   });
+}
+
+/** The predictions championship (scored from the picks emails), or null if nobody has played. */
+export function loadChampionship(year: number): Promise<ChampionshipData | null> {
+  return once(`championship:${year}`, () => precomputed<ChampionshipData>(`${year}/championship.json`, CHAMPIONSHIP_VERSION));
 }
 
 export function loadStory(year: number, round: number, code: string): Promise<SessionStory> {

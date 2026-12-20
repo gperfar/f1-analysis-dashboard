@@ -1,0 +1,172 @@
+/**
+ * The predictions championship: everyone's weekend picks, received by email,
+ * scored into one shared table ({year}/championship.json on the data branch).
+ *
+ * The data build reads the inbox (scripts/picks-inbox.ts) and calls
+ * buildChampionship; the site adds the totals up itself, so sessions still
+ * hidden by No Spoilers can be left out. The file is public: it holds
+ * nicknames and picks, never addresses, and a weekend's picks only once it
+ * has closed.
+ */
+import { callsForSession, Picks, score, WEEKEND_CODES, WeekendEntry } from './game';
+import type { SeasonEvent, SeasonStory, SessionStory } from './story';
+
+export const CHAMPIONSHIP_VERSION = 1;
+
+/** A picks email: who sent it (kept private) and when the mail server received it. */
+export interface ReceivedEntry {
+  from: string;
+  receivedAt: number;
+  entry: WeekendEntry;
+}
+
+export interface ChampionshipSession {
+  code: string;
+  entries: { player: string; picks: Picks; total: number | null; max: number | null }[];
+}
+
+export interface ChampionshipData {
+  version: number;
+  builtAt: string;
+  year: number;
+  weekends: { round: number; event: string; sessions: ChampionshipSession[] }[];
+}
+
+/** When picks close: the start of the weekend's first qualifying session. */
+export function picksCloseAt(e: SeasonEvent): number | null {
+  const first = e.sessions.find((s) => s.code === 'SQ') ?? e.sessions.find((s) => s.code === 'Q');
+  return first ? Date.parse(first.dateStart) : null;
+}
+
+/** A nickname that's safe to publish: short, one line, and never an email address. */
+export function cleanName(raw: string): string {
+  // eslint-disable-next-line no-control-regex
+  const name = raw.replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e<>]/g, ' ').replace(/\s+/g, ' ').trim();
+  return !name || name.includes('@') ? 'Player' : [...name].slice(0, 24).join('').trim();
+}
+
+/** Only what the picks page could have produced: three different drivers, and yes/no to this session's questions. */
+function cleanPicks(raw: unknown, year: number, round: number, code: string, at: string): Picks | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const { top, calls } = raw as Partial<Picks>;
+  const seen = new Set<number>();
+  const drivers = [0, 1, 2].map((i) => {
+    const d = Array.isArray(top) ? top[i] : null;
+    if (typeof d !== 'number' || !Number.isInteger(d) || d < 1 || d > 99 || seen.has(d)) return null;
+    seen.add(d);
+    return d;
+  });
+  const answers: Record<string, boolean> = {};
+  for (const { id } of callsForSession(year, round, code, 20)) if (typeof calls?.[id] === 'boolean') answers[id] = calls[id] as boolean;
+  if (!seen.size && !Object.keys(answers).length) return null;
+  return { top: drivers, calls: answers, at };
+}
+
+interface BuildInput {
+  season: SeasonStory;
+  /** Every picks email found, any season, any order. */
+  received: ReceivedEntry[];
+  /** The last published file: its picks stay if their email is gone or the inbox can't be read. */
+  previous: ChampionshipData | null;
+  story: (round: number, code: string) => Promise<SessionStory | null>;
+  now?: number;
+}
+
+export async function buildChampionship({ season, received, previous, story, now = Date.now() }: BuildInput): Promise<{ data: ChampionshipData; late: number; waiting: number }> {
+  const { year } = season;
+  const mails = received.filter((r) => r.entry.w.startsWith(`${year}/`)).sort((a, b) => a.receivedAt - b.receivedAt);
+
+  // One player per address, under the first nickname they used this season.
+  const nameOf = new Map<string, string>();
+  const taken = new Set<string>();
+  for (const m of mails) {
+    if (nameOf.has(m.from)) continue;
+    const base = cleanName(m.entry.n);
+    let name = base;
+    for (let i = 2; taken.has(name.toLowerCase()); i++) name = `${base} ${i}`;
+    taken.add(name.toLowerCase());
+    nameOf.set(m.from, name);
+  }
+
+  let late = 0;
+  let waiting = 0;
+  const weekends: ChampionshipData['weekends'] = [];
+  for (const event of season.events) {
+    const closeAt = picksCloseAt(event);
+    if (closeAt == null) continue;
+    // the last email received before picks closed is the one that counts
+    const latest = new Map<string, ReceivedEntry>();
+    for (const m of mails) {
+      if (Number(m.entry.w.split('/')[1]) !== event.round) continue;
+      if (m.receivedAt >= closeAt) late++;
+      else latest.set(nameOf.get(m.from)!, m);
+    }
+    if (now < closeAt) {
+      waiting += latest.size;
+      continue; // still open: nobody sees anyone's picks
+    }
+    const before = previous?.weekends.find((w) => w.round === event.round);
+    const sessions: ChampionshipSession[] = [];
+    for (const code of WEEKEND_CODES) {
+      if (!event.sessions.some((s) => s.code === code)) continue;
+      const picks = new Map<string, Picks>();
+      for (const e of before?.sessions.find((s) => s.code === code)?.entries ?? []) if (!latest.has(e.player)) picks.set(e.player, e.picks);
+      for (const [player, m] of latest) {
+        const p = cleanPicks(m.entry.p[code], year, event.round, code, new Date(m.receivedAt).toISOString());
+        if (p) picks.set(player, p);
+      }
+      if (!picks.size) continue;
+      const result = await story(event.round, code);
+      sessions.push({
+        code,
+        entries: [...picks].map(([player, p]) => {
+          const s = result ? score(result, p) : null;
+          return { player, picks: p, total: s?.total ?? null, max: s?.max ?? null };
+        }),
+      });
+    }
+    if (sessions.length) weekends.push({ round: event.round, event: event.name, sessions });
+  }
+  return { data: { version: CHAMPIONSHIP_VERSION, builtAt: new Date(now).toISOString(), year, weekends }, late, waiting };
+}
+
+export interface Standing {
+  player: string;
+  /** Shared by players level on points, weekend wins and best weekend. */
+  position: number;
+  total: number;
+  weekends: number;
+  wins: number;
+  best: number;
+}
+
+/** The table, counting only scored sessions that `visible` lets through. */
+export function standings(data: ChampionshipData, visible: (round: number, code: string) => boolean = () => true): Standing[] {
+  const rows = new Map<string, Standing>();
+  for (const w of data.weekends) {
+    const points = new Map<string, number>();
+    let whole = true;
+    for (const s of w.sessions) {
+      const show = visible(w.round, s.code);
+      for (const e of s.entries) {
+        if (!rows.has(e.player)) rows.set(e.player, { player: e.player, position: 0, total: 0, weekends: 0, wins: 0, best: 0 });
+        if (show && e.total != null) points.set(e.player, (points.get(e.player) ?? 0) + e.total);
+        else whole = false;
+      }
+    }
+    // a weekend is won once its race is in; level on points, everyone at the top gets the win
+    const raceIn = whole && w.sessions.some((s) => s.code === 'R');
+    const top = Math.max(0, ...points.values());
+    for (const [player, p] of points) {
+      const r = rows.get(player)!;
+      r.total += p;
+      r.weekends++;
+      r.best = Math.max(r.best, p);
+      if (raceIn && p === top && p > 0 && points.size > 1) r.wins++;
+    }
+  }
+  const order = (a: Standing, b: Standing) => b.total - a.total || b.wins - a.wins || b.best - a.best;
+  const sorted = [...rows.values()].sort((a, b) => order(a, b) || a.player.localeCompare(b.player));
+  sorted.forEach((r, i) => (r.position = i && order(sorted[i - 1], r) === 0 ? sorted[i - 1].position : i + 1));
+  return sorted;
+}

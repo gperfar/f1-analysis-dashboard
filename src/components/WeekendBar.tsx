@@ -18,7 +18,7 @@ import { FIRST_YEAR } from '../lib/f1data';
 import { navigate, Route, routeHref, useAsync } from '../hooks';
 import { useSpoilers } from '../lib/spoilers';
 import { colors } from '../theme';
-import { picksCloseAt } from '../pages/WeekendPicksPage';
+import { picksCloseAt } from '../lib/championship';
 import { wrappedFinale } from '../lib/wrapped';
 
 const SHORT: Record<string, string> = { FP1: 'FP1', FP2: 'FP2', FP3: 'FP3', SQ: 'Sprint quali', S: 'Sprint', Q: 'Quali', R: 'Race' };

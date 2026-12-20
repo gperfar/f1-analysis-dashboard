@@ -28,6 +28,7 @@ import { collectPress, SessionRef } from './press';
 import { aiAllowed, loadRequests } from './ai-requests';
 import { writeWrapped } from './wrapped';
 import { sendWrappedEmail } from './wrapped-email';
+import { updateChampionship } from './picks-inbox';
 import { EMAIL_CODES, EMAIL_WINDOW_MS, emailConfigured, sendSessionEmails } from './email';
 import type { EventRef } from '../src/lib/videos';
 
@@ -208,6 +209,13 @@ async function main() {
     } catch (e) {
       console.warn(`✗ ${year} wrapped: ${(e as Error).message}`);
     }
+  }
+
+  // Predictions championship: read the picks emails, score this season (and last, for January)
+  try {
+    await updateChampionship(OUT, YEARS.filter((y) => y >= currentYear - 1));
+  } catch (e) {
+    console.warn(`✗ championship: ${(e as Error).message}`);
   }
 
   // "Ready to reveal" emails for sessions that just finished (spoiler-free)

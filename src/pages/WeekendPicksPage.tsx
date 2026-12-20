@@ -11,7 +11,8 @@ import type { DriverRef, SeasonEvent } from '../lib/story';
 import { byLastName } from '../lib/story';
 import { loadSeason, loadStory } from '../lib/data';
 import { routeHref, useAsync } from '../hooks';
-import { callsForKind, markSent, Picks, picksInbox, picksEmail, savePicks, sentWeekends, setPicksInbox, setPlayerName, useGame, WEEKEND_CODES } from '../lib/game';
+import { picksCloseAt } from '../lib/championship';
+import { callsForSession, markSent, Picks, picksInbox, picksEmail, savePicks, sentWeekends, setPicksInbox, setPlayerName, useGame, WEEKEND_CODES } from '../lib/game';
 import { sessionId } from '../lib/spoilers';
 import { ErrorBox, Loading } from '../components/ui';
 import { PicksEditor } from '../components/Predictions';
@@ -22,12 +23,6 @@ const LABEL: Record<string, { title: string; top: string; kind: 'qualifying' | '
   Q: { title: 'Qualifying', top: 'Top three on the grid', kind: 'qualifying' },
   R: { title: 'Race', top: 'The podium', kind: 'race' },
 };
-
-/** When picks close: the start of the weekend's first qualifying session. */
-export function picksCloseAt(e: SeasonEvent): number | null {
-  const first = e.sessions.find((s) => s.code === 'SQ') ?? e.sessions.find((s) => s.code === 'Q');
-  return first ? Date.parse(first.dateStart) : null;
-}
 
 /**
  * The entry list to pick from: the latest race of the season (its line-up is
@@ -97,7 +92,7 @@ function Picker({ year, event, drivers }: { year: number; event: SeasonEvent; dr
   const [copied, setCopied] = useState(false);
   const sent = sentWeekends()[weekend];
   const byNumber = useMemo(() => new Map(drivers.map((d) => [d.number, d])), [drivers]);
-  const calls = (c: string) => callsForKind(LABEL[c].kind, drivers.length);
+  const calls = (c: string) => callsForSession(year, event.round, c, drivers.length);
 
   const picked = codes.some((c) => drafts[c].top.some((x) => x != null));
   const player = nameDraft.trim();
@@ -219,7 +214,7 @@ function Picker({ year, event, drivers }: { year: number; event: SeasonEvent; dr
   );
 }
 
-function Summary({ picks, calls, byNumber }: { picks: Picks; calls: ReturnType<typeof callsForKind>; byNumber: Map<number, DriverRef> }) {
+function Summary({ picks, calls, byNumber }: { picks: Picks; calls: ReturnType<typeof callsForSession>; byNumber: Map<number, DriverRef> }) {
   if (!picks.top.some((x) => x != null)) return <Typography sx={{ color: colors.muted }}>No picks made.</Typography>;
   return (
     <Stack direction="row" spacing={0.75} sx={{ flexWrap: 'wrap', rowGap: 0.75 }}>

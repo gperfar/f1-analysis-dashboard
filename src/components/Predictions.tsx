@@ -8,7 +8,8 @@ import type { DriverRef, SessionStory } from '../lib/story';
 import { byLastName } from '../lib/story';
 import { Call, callsFor, challengeLink, Picks, savePicks, score, setPlayerName, useGame } from '../lib/game';
 import { isHidden, isRevealed, sessionId } from '../lib/spoilers';
-import { loadStory } from '../lib/data';
+import { loadChampionship, loadStory } from '../lib/data';
+import { standings } from '../lib/championship';
 import { useAsync } from '../hooks';
 import type { SeasonStory } from '../lib/story';
 import { colors } from '../theme';
@@ -287,6 +288,54 @@ export function League({ season }: { season: SeasonStory }) {
           <Typography sx={{ fontWeight: 800, width: 48, textAlign: 'right' }}>{r.total}</Typography>
         </Stack>
       ))}
+    </Paper>
+  );
+}
+
+/**
+ * The predictions championship: the same table for everyone, scored from the
+ * picks emails. Seasons nobody has played by email fall back to this device's league.
+ */
+export function Championship({ season }: { season: SeasonStory }) {
+  const { name } = useGame();
+  const { data, loading } = useAsync(() => loadChampionship(season.year), `championship-${season.year}`);
+  if (loading) return null;
+  if (!data?.weekends.length) return <League season={season} />;
+  const hidden = (round: number, code: string) =>
+    isHidden(season.year, round, code, season.events.find((e) => e.round === round)?.sessions.find((s) => s.code === code)?.dateEnd);
+  const rows = standings(data, (round, code) => !hidden(round, code));
+  const held = data.weekends.some((w) => w.sessions.some((s) => hidden(w.round, s.code)));
+  const me = name.trim().toLowerCase();
+  return (
+    <Paper sx={{ p: { xs: 1.5, md: 2.5 } }}>
+      <Typography variant="h6">🏆 Predictions championship</Typography>
+      <Typography variant="body2" sx={{ color: colors.muted, mb: 1 }}>
+        Everyone's emailed weekend picks, in one table.{held ? ' Sessions you have not revealed yet are left out.' : ''}
+      </Typography>
+      <Box component="table" sx={{ width: '100%', borderCollapse: 'collapse', fontVariantNumeric: 'tabular-nums', '& th': { color: colors.muted, fontSize: 12, fontWeight: 600, py: 0.5 }, '& td': { borderTop: `1px solid ${colors.border}`, py: 1 }, '& th, & td': { textAlign: 'right', pl: { xs: 1, md: 2 } }, '& th:nth-of-type(-n+2), & td:nth-of-type(-n+2)': { textAlign: 'left', pl: 0 } }}>
+        <thead>
+          <tr>
+            <Box component="th" sx={{ width: 36 }} aria-label="Position" />
+            <th>Player</th>
+            <th>Weekends</th>
+            <th>Wins</th>
+            <th>Best</th>
+            <th>Points</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((r) => (
+            <tr key={r.player}>
+              <Box component="td" sx={{ color: colors.muted, fontWeight: 800 }}>{r.position}</Box>
+              <Box component="td" sx={{ fontWeight: r.player.toLowerCase() === me ? 800 : 600, wordBreak: 'break-word' }}>{r.player}</Box>
+              <td>{r.weekends}</td>
+              <td>{r.wins}</td>
+              <td>{r.best}</td>
+              <Box component="td" sx={{ fontWeight: 800 }}>{r.total}</Box>
+            </tr>
+          ))}
+        </tbody>
+      </Box>
     </Paper>
   );
 }

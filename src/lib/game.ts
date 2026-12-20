@@ -6,7 +6,8 @@
  * picks too, which is how the league table is built.
  */
 import { useEffect, useState } from 'react';
-import type { SessionStory } from './story';
+import type { ClassificationRow, SessionStory } from './story';
+import { onTrackOvertakes } from './narrative';
 
 export interface Picks {
   /** P1, P2, P3 (podium, or the top three in qualifying). */
@@ -78,29 +79,106 @@ export function useGame() {
 
 // -- questions -------------------------------------------------------------------------
 
-/** Spoiler-free yes/no calls for a session (they only use what's known beforehand). */
+/**
+ * Spoiler-free yes/no calls for a session (they only use what's known beforehand).
+ *
+ * Until the end of 2026 every weekend asked the same five. From 2027 each
+ * session draws a few from a bigger pool: the draw is fixed per session, so
+ * everyone gets the same questions and they never change after you've picked.
+ */
 const SESSION_WORDS: Record<string, string> = { R: 'the race', S: 'the sprint', Q: 'qualifying', SQ: 'sprint qualifying' };
+/** The first season with rotating questions. */
+export const ROTATION_FROM = 2027;
+const DRAW = { race: 3, qualifying: 2 };
 
-export function callsFor(story: SessionStory): Call[] {
-  return callsForKind(story.meta.kind === 'race' ? 'race' : 'qualifying', story.drivers.length, SESSION_WORDS[story.meta.code]);
-}
-
-/** The calls for a qualifying or race with `entries` cars, before anything has happened. */
-export function callsForKind(kind: 'race' | 'qualifying', entries: number, session = kind === 'race' ? 'the race' : 'qualifying'): Call[] {
-  if (kind === 'race')
-    return [
-      { id: 'sc', question: `Safety car or VSC in ${session}?` },
-      { id: 'poleWins', question: `Does the pole sitter win ${session}?` },
-      { id: 'finishers', question: `Do more than ${finishersLine(entries)} cars finish ${session}?` },
-    ];
-  return [
-    { id: 'close', question: `Is pole in ${session} decided by less than 0.1s?` },
-    { id: 'red', question: `Any red flag in ${session}?` },
-  ];
+interface CallDef {
+  id: string;
+  kind: 'race' | 'qualifying';
+  /** Only for these session codes (e.g. pit stops: Grands Prix only). */
+  only?: string[];
+  question: (session: string, entries: number) => string;
+  answer: (story: SessionStory) => boolean | null;
 }
 
 /** The "do more than N cars finish" line: the entry list minus three. */
 const finishersLine = (entries: number) => Math.max(1, entries - 3);
+const finished = (r: ClassificationRow) => r.status === 'Finished';
+const leaderByLap = (story: SessionStory): number[] => {
+  const laps = Math.max(0, ...story.laps.map((s) => (s.lap.length ? s.lap[s.lap.length - 1] : 0)));
+  const out: number[] = [];
+  for (let lap = 1; lap <= laps; lap++) {
+    const p1 = story.laps.find((s) => s.position[s.lap.indexOf(lap)] === 1)?.driver;
+    if (p1 != null) out.push(p1);
+  }
+  return out;
+};
+const q3Order = (story: SessionStory) => story.classification.filter((r) => r.position && r.qTimes?.[2] != null).sort((a, b) => a.position! - b.position!);
+const teamOf = (story: SessionStory, driver: number | undefined) => story.drivers.find((d) => d.number === driver)?.team;
+
+const POOL: CallDef[] = [
+  // -- races (and sprints) --
+  { id: 'sc', kind: 'race', question: (s) => `Safety car or VSC in ${s}?`, answer: (st) => st.periods.some((p) => p.type === 'SC' || p.type === 'VSC') },
+  { id: 'poleWins', kind: 'race', question: (s) => `Does the pole sitter win ${s}?`, answer: (st) => { const w = st.classification.find((r) => r.position === 1); return w ? w.grid === 1 : null; } },
+  { id: 'finishers', kind: 'race', question: (s, n) => `Do more than ${finishersLine(n)} cars finish ${s}?`, answer: (st) => st.classification.filter(finished).length > finishersLine(st.drivers.length) },
+  { id: 'raceRed', kind: 'race', question: (s) => `Red flag in ${s}?`, answer: (st) => st.periods.some((p) => p.type === 'RED') },
+  { id: 'close5', kind: 'race', question: (s) => `Is ${s} won by less than 5 seconds?`, answer: (st) => { const g = st.classification.find((r) => r.position === 2)?.gap; return typeof g === 'number' ? g < 5 : g == null ? null : false; } },
+  { id: 'leadChange', kind: 'race', question: (s) => `Does the lead change hands on track in ${s}?`, answer: (st) => { const l = leaderByLap(st); return l.length ? l.some((d, i) => i > 0 && d !== l[i - 1]) : null; } },
+  { id: 'ledAll', kind: 'race', question: (s) => `Does the winner of ${s} lead every lap?`, answer: (st) => { const w = st.classification.find((r) => r.position === 1)?.driver; const l = leaderByLap(st); return w == null || !l.length ? null : l.every((d) => d === w); } },
+  { id: 'gain10', kind: 'race', question: (s) => `Does anyone gain 10 or more places in ${s}?`, answer: (st) => st.classification.some((r) => finished(r) && r.grid && r.position && r.grid - r.position >= 10) },
+  { id: 'backScores', kind: 'race', only: ['R'], question: () => 'Does someone starting 16th or lower score points?', answer: (st) => st.classification.some((r) => (r.grid ?? 0) >= 16 && (r.points ?? 0) > 0) },
+  { id: 'frontRowPodium', kind: 'race', question: (s) => `Do both front-row starters finish on the podium in ${s}?`, answer: (st) => { const fr = st.classification.filter((r) => r.grid === 1 || r.grid === 2); return fr.length === 2 ? fr.every((r) => finished(r) && r.position != null && r.position <= 3) : null; } },
+  { id: 'pit2s', kind: 'race', only: ['R'], question: () => 'A pit stop under 2 seconds?', answer: (st) => (st.pits.length ? st.pits.some((p) => p.stop != null && p.stop > 1 && p.stop < 2) : null) },
+  { id: 'overtakes40', kind: 'race', only: ['R'], question: () => 'More than 40 overtakes on track?', answer: (st) => onTrackOvertakes(st).length > 40 },
+  { id: 'raceRain', kind: 'race', question: (s) => `Does it rain during ${s}?`, answer: (st) => !!st.meta.weather?.rain },
+  // -- qualifying (and sprint qualifying) --
+  { id: 'close', kind: 'qualifying', question: (s) => `Is pole in ${s} decided by less than 0.1s?`, answer: (st) => { const q = q3Order(st); return q.length >= 2 ? q[1].qTimes![2]! - q[0].qTimes![2]! < 0.1 : null; } },
+  { id: 'red', kind: 'qualifying', question: (s) => `Any red flag in ${s}?`, answer: (st) => st.periods.some((p) => p.type === 'RED') },
+  { id: 'lockout', kind: 'qualifying', question: (s) => `Does one team lock out the front row in ${s}?`, answer: (st) => { const q = st.classification.filter((r) => r.position === 1 || r.position === 2); return q.length === 2 ? teamOf(st, q[0].driver) === teamOf(st, q[1].driver) : null; } },
+  { id: 'top10in1s', kind: 'qualifying', question: (s) => `Is the top ten in ${s} covered by less than a second?`, answer: (st) => { const q = q3Order(st); return q.length >= 10 ? q[9].qTimes![2]! - q[0].qTimes![2]! < 1 : null; } },
+  { id: 'limits10', kind: 'qualifying', question: (s) => `10 or more laps deleted for track limits in ${s}?`, answer: (st) => st.messages.filter((m) => m.kind === 'track-limits').length >= 10 },
+  { id: 'qualiRain', kind: 'qualifying', question: (s) => `Does it rain during ${s}?`, answer: (st) => !!st.meta.weather?.rain },
+];
+
+const LEGACY: Record<'race' | 'qualifying', string[]> = { race: ['sc', 'poleWins', 'finishers'], qualifying: ['close', 'red'] };
+
+/** A small seeded shuffle, so a session's draw is the same on every device. */
+function seeded(seed: string) {
+  let h = 2166136261;
+  for (const ch of seed) h = Math.imul(h ^ ch.charCodeAt(0), 16777619);
+  return () => {
+    h = Math.imul(h ^ (h >>> 15), 2246822507);
+    h = Math.imul(h ^ (h >>> 13), 3266489909);
+    return ((h ^= h >>> 16) >>> 0) / 4294967296;
+  };
+}
+
+function drawFor(year: number, round: number, code: string): CallDef[] {
+  const kind = code === 'R' || code === 'S' ? 'race' : 'qualifying';
+  if (year < ROTATION_FROM) return LEGACY[kind].map((id) => POOL.find((c) => c.id === id)!);
+  const pool = POOL.filter((c) => c.kind === kind && (!c.only || c.only.includes(code)));
+  const rnd = seeded(`${year}/${round}/${code}`);
+  for (let i = pool.length - 1; i > 0; i--) {
+    const j = Math.floor(rnd() * (i + 1));
+    [pool[i], pool[j]] = [pool[j], pool[i]];
+  }
+  // keep the pool's order on screen
+  return pool.slice(0, DRAW[kind]).sort((a, b) => POOL.indexOf(a) - POOL.indexOf(b));
+}
+
+/** The calls for a session, before anything has happened. */
+export function callsForSession(year: number, round: number, code: string, entries: number): Call[] {
+  return drawFor(year, round, code).map((c) => ({ id: c.id, question: c.question(SESSION_WORDS[code] ?? 'the session', entries) }));
+}
+
+export function callsFor(story: SessionStory): Call[] {
+  return callsForSession(story.meta.year, story.meta.round, story.meta.code, story.drivers.length);
+}
+
+/** Answers to a session's calls, from the result. */
+export function answers(story: SessionStory): Record<string, boolean | null> {
+  const m = story.meta;
+  return Object.fromEntries(drawFor(m.year, m.round, m.code).map((c) => [c.id, c.answer(story)]));
+}
 
 // -- scoring ---------------------------------------------------------------------------
 
@@ -117,24 +195,6 @@ export interface Score {
 }
 
 export const POINTS = { exact: 10, inTop3: 5, call: 3 };
-
-/** Answers to the calls, from the result. */
-function answers(story: SessionStory): Record<string, boolean | null> {
-  if (story.meta.kind === 'race') {
-    const winner = story.classification.find((r) => r.position === 1);
-    const finished = story.classification.filter((r) => r.status === 'Finished').length;
-    return {
-      sc: story.periods.some((p) => p.type === 'SC' || p.type === 'VSC'),
-      poleWins: winner ? winner.grid === 1 : null,
-      finishers: finished > finishersLine(story.drivers.length),
-    };
-  }
-  const q3 = story.classification
-    .filter((r) => r.position && r.qTimes?.[2] != null)
-    .sort((a, b) => a.position! - b.position!);
-  const margin = q3.length >= 2 ? q3[1].qTimes![2]! - q3[0].qTimes![2]! : null;
-  return { close: margin === null ? null : margin < 0.1, red: story.periods.some((p) => p.type === 'RED') };
-}
 
 export function topThree(story: SessionStory): number[] {
   return story.classification
