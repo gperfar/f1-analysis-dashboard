@@ -24,6 +24,7 @@ export interface Call {
 const PICKS_KEY = 'f1:picks';
 const FRIENDS_KEY = 'f1:friends';
 const NAME_KEY = 'f1:player';
+const LEAGUE_KEY = 'f1:league-me';
 
 function read<T>(key: string, fallback: T): T {
   try {
@@ -56,6 +57,25 @@ export function savePicks(session: string, picks: Picks) {
 export function setPlayerName(name: string) {
   write(NAME_KEY, name.trim().slice(0, 24));
   emit();
+}
+
+/** Who this device's owner is in a season's championship, if they said so ("This is me"). */
+export const leaguePlayer = (year: number): string | null => read<Record<string, string>>(LEAGUE_KEY, {})[year] ?? null;
+
+export function setLeaguePlayer(year: number, player: string | null) {
+  const all = read<Record<string, string>>(LEAGUE_KEY, {});
+  if (player) all[year] = player;
+  else delete all[year];
+  write(LEAGUE_KEY, all);
+  emit();
+}
+
+/** Whether a name in the championship table is this device's owner: the one they claimed, else the one with their nickname. */
+export function isLeagueMe(year: number, player: string, players: string[]): boolean {
+  const claimed = leaguePlayer(year);
+  if (claimed && players.includes(claimed)) return player === claimed;
+  const name = playerName().trim().toLowerCase();
+  return !!name && player.toLowerCase() === name;
 }
 
 export function saveFriendPicks(name: string, session: string, picks: Picks) {

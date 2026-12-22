@@ -9,13 +9,24 @@ import { subscribeProgress, Progress } from './lib/openf1';
 //   #/2026/20/R/telemetry   -> one tab of it
 //   #/2026/23/picks         -> weekend picks (before qualifying)
 //   #/2025/wrapped          -> the season's Wrapped cards
+//   #/2025/league           -> the predictions championship
+//   #/2025/league/Ana       -> one player's picks
 
 export type Route =
   | { page: 'latest' }
   | { page: 'season'; year: number }
   | { page: 'session'; year: number; round: number; code: string; tab?: string }
   | { page: 'picks'; year: number; round: number }
-  | { page: 'wrapped'; year: number };
+  | { page: 'wrapped'; year: number }
+  | { page: 'league'; year: number; player?: string };
+
+const decode = (text: string) => {
+  try {
+    return decodeURIComponent(text);
+  } catch {
+    return text;
+  }
+};
 
 export function parseRoute(hash: string): Route {
   // anything after '?' (e.g. a challenge link's ?c=...) isn't part of the route
@@ -23,6 +34,7 @@ export function parseRoute(hash: string): Route {
   const [year, round, code, tab] = parts;
   if (year && /^\d{4}$/.test(year)) {
     if (round?.toLowerCase() === 'wrapped') return { page: 'wrapped', year: +year };
+    if (round?.toLowerCase() === 'league') return { page: 'league', year: +year, ...(code ? { player: decode(code) } : {}) };
     if (round && /^\d+$/.test(round) && code?.toLowerCase() === 'picks') return { page: 'picks', year: +year, round: +round };
     if (round && /^\d+$/.test(round)) return { page: 'session', year: +year, round: +round, code: (code ?? 'R').toUpperCase(), ...(tab ? { tab: tab.toLowerCase() } : {}) };
     return { page: 'season', year: +year };
@@ -33,6 +45,7 @@ export function parseRoute(hash: string): Route {
 export function routeHref(route: Route): string {
   if (route.page === 'season') return `#/${route.year}`;
   if (route.page === 'wrapped') return `#/${route.year}/wrapped`;
+  if (route.page === 'league') return `#/${route.year}/league${route.player ? `/${encodeURIComponent(route.player)}` : ''}`;
   if (route.page === 'picks') return `#/${route.year}/${route.round}/picks`;
   if (route.page === 'session') return `#/${route.year}/${route.round}/${route.code}${route.tab && route.tab !== 'story' ? `/${route.tab}` : ''}`;
   return '#/';

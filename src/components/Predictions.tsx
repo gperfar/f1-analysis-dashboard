@@ -6,11 +6,11 @@ import { useState } from 'react';
 import { Box, Button, Chip, MenuItem, Paper, Select, Stack, TextField, ToggleButton, ToggleButtonGroup, Typography } from '@mui/material';
 import type { DriverRef, SessionStory } from '../lib/story';
 import { byLastName } from '../lib/story';
-import { Call, callsFor, challengeLink, Picks, savePicks, score, setPlayerName, useGame } from '../lib/game';
+import { Call, callsFor, challengeLink, isLeagueMe, Picks, savePicks, score, setPlayerName, useGame } from '../lib/game';
 import { isHidden, isRevealed, sessionId } from '../lib/spoilers';
 import { loadChampionship, loadStory } from '../lib/data';
 import { standings } from '../lib/championship';
-import { useAsync } from '../hooks';
+import { routeHref, useAsync } from '../hooks';
 import type { SeasonStory } from '../lib/story';
 import { colors } from '../theme';
 
@@ -297,7 +297,7 @@ export function League({ season }: { season: SeasonStory }) {
  * picks emails. Seasons nobody has played by email fall back to this device's league.
  */
 export function Championship({ season }: { season: SeasonStory }) {
-  const { name } = useGame();
+  useGame(); // re-render when the nickname changes
   const { data, loading } = useAsync(() => loadChampionship(season.year), `championship-${season.year}`);
   if (loading) return null;
   if (!data?.weekends.length) return <League season={season} />;
@@ -305,10 +305,15 @@ export function Championship({ season }: { season: SeasonStory }) {
     isHidden(season.year, round, code, season.events.find((e) => e.round === round)?.sessions.find((s) => s.code === code)?.dateEnd);
   const rows = standings(data, (round, code) => !hidden(round, code));
   const held = data.weekends.some((w) => w.sessions.some((s) => hidden(w.round, s.code)));
-  const me = name.trim().toLowerCase();
+  const names = rows.map((r) => r.player);
   return (
     <Paper sx={{ p: { xs: 1.5, md: 2.5 } }}>
-      <Typography variant="h6">🏆 Predictions championship</Typography>
+      <Stack direction="row" justifyContent="space-between" alignItems="center" spacing={1}>
+        <Typography variant="h6">🏆 Predictions championship</Typography>
+        <Button size="small" href={routeHref({ page: 'league', year: season.year })} sx={{ flexShrink: 0 }}>
+          Full standings →
+        </Button>
+      </Stack>
       <Typography variant="body2" sx={{ color: colors.muted, mb: 1 }}>
         Everyone's emailed weekend picks, in one table.{held ? ' Sessions you have not revealed yet are left out.' : ''}
       </Typography>
@@ -327,7 +332,7 @@ export function Championship({ season }: { season: SeasonStory }) {
           {rows.map((r) => (
             <tr key={r.player}>
               <Box component="td" sx={{ color: colors.muted, fontWeight: 800 }}>{r.position}</Box>
-              <Box component="td" sx={{ fontWeight: r.player.toLowerCase() === me ? 800 : 600, wordBreak: 'break-word' }}>{r.player}</Box>
+              <Box component="td" sx={{ fontWeight: isLeagueMe(season.year, r.player, names) ? 800 : 600, wordBreak: 'break-word' }}>{r.player}</Box>
               <td>{r.weekends}</td>
               <td>{r.wins}</td>
               <td>{r.best}</td>

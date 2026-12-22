@@ -8,7 +8,7 @@
  * nicknames and picks, never addresses, and a weekend's picks only once it
  * has closed.
  */
-import { callsForSession, Picks, score, WEEKEND_CODES, WeekendEntry } from './game';
+import { callsForSession, Picks, score, topThree, WEEKEND_CODES, WeekendEntry } from './game';
 import type { SeasonEvent, SeasonStory, SessionStory } from './story';
 
 export const CHAMPIONSHIP_VERSION = 1;
@@ -22,7 +22,11 @@ export interface ReceivedEntry {
 
 export interface ChampionshipSession {
   code: string;
-  entries: { player: string; picks: Picks; total: number | null; max: number | null }[];
+  /** The actual top three, and how many cars were entered (some questions mention it); null until scored. */
+  top: number[] | null;
+  cars: number | null;
+  /** `points`: what each pick earned: P1, P2, P3, then the session's questions in order. */
+  entries: { player: string; picks: Picks; total: number | null; max: number | null; points: number[] | null }[];
 }
 
 export interface ChampionshipData {
@@ -119,9 +123,11 @@ export async function buildChampionship({ season, received, previous, story, now
       const result = await story(event.round, code);
       sessions.push({
         code,
+        top: result ? topThree(result) : null,
+        cars: result?.drivers.length ?? null,
         entries: [...picks].map(([player, p]) => {
           const s = result ? score(result, p) : null;
-          return { player, picks: p, total: s?.total ?? null, max: s?.max ?? null };
+          return { player, picks: p, total: s?.total ?? null, max: s?.max ?? null, points: s?.items.map((i) => i.points) ?? null };
         }),
       });
     }
@@ -169,4 +175,39 @@ export function standings(data: ChampionshipData, visible: (round: number, code:
   const sorted = [...rows.values()].sort((a, b) => order(a, b) || a.player.localeCompare(b.player));
   sorted.forEach((r, i) => (r.position = i && order(sorted[i - 1], r) === 0 ? sorted[i - 1].position : i + 1));
   return sorted;
+}
+
+export interface WeekendStanding {
+  round: number;
+  event: string;
+  /** Points scored this weekend by those who played it (visible sessions only). */
+  points: Map<string, number>;
+  /** Some of its sessions are still hidden by No Spoilers. */
+  partial: boolean;
+  /** Who won it (once its race counts); empty if nobody did. */
+  winners: string[];
+  /** The table after this weekend, with places gained (+) or lost (-) since the one before. */
+  table: (Standing & { moved: number | null })[];
+}
+
+/** The table after every weekend, oldest first: places gained and lost, weekend winners, the title fight. */
+export function standingsHistory(data: ChampionshipData, visible: (round: number, code: string) => boolean = () => true): WeekendStanding[] {
+  const out: WeekendStanding[] = [];
+  let before: Map<string, number> | null = null;
+  data.weekends.forEach((w, i) => {
+    const points = new Map<string, number>();
+    let partial = false;
+    for (const s of w.sessions) {
+      if (!visible(w.round, s.code)) partial = true;
+      else for (const e of s.entries) if (e.total != null) points.set(e.player, (points.get(e.player) ?? 0) + e.total);
+    }
+    if (!points.size) return; // nothing to show yet: hidden or not scored
+    const upTo = standings({ ...data, weekends: data.weekends.slice(0, i + 1) }, visible);
+    const prev = standings({ ...data, weekends: data.weekends.slice(0, i) }, visible);
+    const winsBefore = new Map(prev.map((r) => [r.player, r.wins]));
+    const table = upTo.map((r) => ({ ...r, moved: before?.has(r.player) ? before.get(r.player)! - r.position : null }));
+    out.push({ round: w.round, event: w.event, points, partial, winners: upTo.filter((r) => r.wins > (winsBefore.get(r.player) ?? 0)).map((r) => r.player), table });
+    before = new Map(table.filter((r) => r.weekends > 0).map((r) => [r.player, r.position]));
+  });
+  return out;
 }

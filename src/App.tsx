@@ -13,6 +13,7 @@ import { setOwner } from './lib/owner';
 import { importChallengeFromUrl, importInboxFromUrl } from './lib/game';
 import WeekendPicksPage from './pages/WeekendPicksPage';
 import WrappedPage from './pages/WrappedPage';
+import LeaguePage from './pages/LeaguePage';
 import WrappedBanner from './components/WrappedBanner';
 
 export default function App() {
@@ -40,6 +41,7 @@ export default function App() {
       {route.page === 'session' && <SessionPage key={`${route.year}/${route.round}/${route.code}`} year={route.year} round={route.round} code={route.code} tab={route.tab} />}
       {route.page === 'picks' && <WeekendPicksPage key={`${route.year}/${route.round}`} year={route.year} round={route.round} />}
       {route.page === 'wrapped' && <WrappedPage key={route.year} year={route.year} />}
+      {route.page === 'league' && <LeaguePage key={`${route.year}/${route.player ?? ''}`} year={route.year} player={route.player} />}
       {/* room for the phone bottom bar */}
       <Box sx={{ height: { xs: 72, md: 0 } }} />
       <BottomNav route={route} />

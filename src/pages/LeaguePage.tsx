@@ -1,0 +1,422 @@
+/**
+ * The predictions championship in full (#/2025/league): the table with places
+ * gained and lost, the title fight week by week, and every weekend's winner.
+ * Tapping a name opens that player's picks (#/2025/league/Ana).
+ * Sessions hidden by No Spoilers are left out everywhere on the page.
+ */
+import { useEffect, useState } from 'react';
+import { Box, Button, Chip, Container, Link, Paper, Stack, ToggleButton, ToggleButtonGroup, Typography } from '@mui/material';
+import Plot from '../components/Plot';
+import { ErrorBox, Loading, Panel } from '../components/ui';
+import { loadChampionship, loadSeason } from '../lib/data';
+import { ChampionshipData, standingsHistory, WeekendStanding } from '../lib/championship';
+import { isHidden, useSpoilers } from '../lib/spoilers';
+import { callsForSession, isLeagueMe, leaguePlayer, setLeaguePlayer, useGame } from '../lib/game';
+import type { SeasonStory } from '../lib/story';
+import { routeHref, useAsync } from '../hooks';
+import { colors } from '../theme';
+
+/** Easy to tell apart on a dark background; players keep theirs all season. */
+const PALETTE = ['#e10600', '#27a3ff', '#ffd12e', '#3ddc84', '#c77dff', '#ff8a3d', '#ff5fa2', '#4dd8d0', '#b5e04a', '#f0f0ec', '#8f9bff', '#c8a27a'];
+const shortName = (event: string) => event.replace(' Grand Prix', ' GP');
+const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
+export default function LeaguePage({ year, player }: { year: number; player?: string }) {
+  useSpoilers(); // re-render when sessions are revealed
+  const season = useAsync(() => loadSeason(year), `season-${year}`);
+  const league = useAsync(() => loadChampionship(year), `championship-${year}`);
+  const ready = !season.loading && !league.loading;
+  useEffect(() => {
+    window.scrollTo(0, 0);
+  }, [ready]);
+  if (season.error) return <ErrorBox message={String(season.error)} />;
+  if (season.loading || league.loading || !season.data) return <Loading label="Loading the championship" />;
+  return (
+    <Container maxWidth="lg" sx={{ py: { xs: 3, md: 5 } }}>
+      <League season={season.data} data={league.data ?? null} player={player} />
+    </Container>
+  );
+}
+
+function League({ season, data, player }: { season: SeasonStory; data: ChampionshipData | null; player?: string }) {
+  useGame(); // re-render when the nickname or "This is me" changes
+  const hidden = (round: number, code: string) =>
+    isHidden(season.year, round, code, season.events.find((e) => e.round === round)?.sessions.find((s) => s.code === code)?.dateEnd);
+  const history = data ? standingsHistory(data, (round, code) => !hidden(round, code)) : [];
+
+  const back = (
+    <Button href={routeHref({ page: 'season', year: season.year })} size="small" sx={{ mb: 1, ml: -1 }}>
+      ← {season.year} season
+    </Button>
+  );
+  if (!history.length) {
+    return (
+      <Box>
+        {back}
+        <Typography variant="h4" sx={{ fontWeight: 800 }}>🏆 Predictions championship {season.year}</Typography>
+        <Typography sx={{ color: colors.muted, mt: 1, maxWidth: 640 }}>
+          {data?.weekends.length
+            ? 'The weekends played so far are still hidden by No Spoilers. Reveal them to see the table.'
+            : 'No picks have been scored yet. Make your picks before a weekend starts and email them in: the table appears here once that weekend\'s picks close.'}
+        </Typography>
+      </Box>
+    );
+  }
+
+  const latest = history[history.length - 1];
+  const players = [...new Set(history.flatMap((h) => h.table.map((r) => r.player)))];
+  const colorOf = new Map([...players].sort((a, b) => a.localeCompare(b)).map((p, i) => [p, PALETTE[i % PALETTE.length]]));
+  const [first, second] = latest.table;
+  const isMe = (p: string) => isLeagueMe(season.year, p, players);
+  if (player) return <Player player={player} season={season} data={data!} history={history} hidden={hidden} colorOf={colorOf} isMe={isMe} />;
+
+  return (
+    <Box>
+      {back}
+      <Typography variant="h4" sx={{ fontWeight: 800 }}>🏆 Predictions championship {season.year}</Typography>
+      <Typography sx={{ color: colors.muted, fontSize: 18, mt: 1, maxWidth: 820 }}>
+        {plural(history.length, 'weekend')} scored{latest.partial ? ', the last one only in part' : ''}.{' '}
+        {second && first.position === second.position
+          ? `${latest.table.filter((r) => r.position === 1).map((r) => r.player).join(' and ')} are level at the top on ${first.total} points.`
+          : second
+            ? `${first.player} leads on ${first.total} points, ${first.total - second.total} ahead of ${second.player}.`
+            : `${first.player} has ${first.total} points.`}
+      </Typography>
+      {history.some((h) => h.partial) || data!.weekends.length > history.length ? (
+        <Paper sx={{ mt: 2, p: 1.5, px: 2, borderLeft: `4px solid ${colors.accent}` }}>
+          <Typography variant="body2">
+            <b>No Spoilers:</b> sessions you haven't revealed yet are left out of every number on this page.
+          </Typography>
+        </Paper>
+      ) : null}
+
+      <Box sx={{ mt: 3 }}>
+        <Table weekend={latest} colorOf={colorOf} isMe={isMe} year={season.year} />
+      </Box>
+      {history.length > 1 && (
+        <Box sx={{ mt: 3 }}>
+          <TitleFight history={history} players={players} colorOf={colorOf} isMe={isMe} />
+        </Box>
+      )}
+      <Box sx={{ mt: 3 }}>
+        <Weekends history={history} colorOf={colorOf} isMe={isMe} year={season.year} />
+      </Box>
+    </Box>
+  );
+}
+
+type Props = { colorOf: Map<string, string>; isMe: (player: string) => boolean };
+
+function Dot({ color }: { color?: string }) {
+  return <Box component="span" sx={{ display: 'inline-block', width: 10, height: 10, borderRadius: '50%', bgcolor: color, mr: 1, flexShrink: 0 }} />;
+}
+
+function Moved({ n }: { n: number | null }) {
+  if (n == null) return <Box component="span" sx={{ color: colors.muted, fontSize: 12 }}>new</Box>;
+  if (n === 0) return <Box component="span" sx={{ color: colors.muted }}>–</Box>;
+  return (
+    <Box component="span" sx={{ color: n > 0 ? '#3ddc84' : '#ff5a52', fontWeight: 700, whiteSpace: 'nowrap' }} aria-label={n > 0 ? `up ${n}` : `down ${-n}`}>
+      {n > 0 ? '▲' : '▼'}
+      {Math.abs(n)}
+    </Box>
+  );
+}
+
+function Table({ weekend, colorOf, isMe, year }: Props & { weekend: WeekendStanding; year: number }) {
+  return (
+    <Panel title="Standings" caption={`After the ${weekend.event}. Arrows show places gained or lost that weekend. Tap a name to see their picks.`}>
+      <Box
+        component="table"
+        sx={{
+          width: '100%',
+          borderCollapse: 'collapse',
+          fontVariantNumeric: 'tabular-nums',
+          '& th': { color: colors.muted, fontSize: 12, fontWeight: 600, py: 0.5 },
+          '& td': { borderTop: `1px solid ${colors.border}`, py: 1 },
+          '& th, & td': { textAlign: 'right', pl: { xs: 1, md: 2 } },
+          '& th:nth-of-type(-n+3), & td:nth-of-type(-n+3)': { textAlign: 'left', pl: 0 },
+          '& .wide': { display: { xs: 'none', sm: 'table-cell' } },
+        }}
+      >
+        <thead>
+          <tr>
+            <Box component="th" sx={{ width: 32 }} aria-label="Position" />
+            <Box component="th" sx={{ width: 40 }} aria-label="Places gained or lost" />
+            <th>Player</th>
+            <th className="wide">Weekends</th>
+            <th>Wins</th>
+            <th className="wide">Best</th>
+            <th>Last</th>
+            <th>Points</th>
+          </tr>
+        </thead>
+        <tbody>
+          {weekend.table.map((r) => (
+            <tr key={r.player}>
+              <Box component="td" sx={{ color: colors.muted, fontWeight: 800 }}>{r.position}</Box>
+              <td><Moved n={r.moved} /></td>
+              <Box component="td" sx={{ fontWeight: isMe(r.player) ? 800 : 600, wordBreak: 'break-word' }}>
+                <Stack direction="row" alignItems="center">
+                  <Dot color={colorOf.get(r.player)} />
+                  <Link href={routeHref({ page: 'league', year, player: r.player })} color="inherit" sx={{ textDecorationColor: colors.muted, textUnderlineOffset: 3 }}>
+                    {r.player}
+                  </Link>
+                  {isMe(r.player) && <Box component="span" sx={{ color: colors.muted, fontWeight: 400, ml: 0.75 }}>(you)</Box>}
+                </Stack>
+              </Box>
+              <td className="wide">{r.weekends}</td>
+              <td>{r.wins}</td>
+              <td className="wide">{r.best}</td>
+              <Box component="td" sx={{ color: colors.muted }}>{weekend.points.get(r.player) ?? '–'}</Box>
+              <Box component="td" sx={{ fontWeight: 800 }}>{r.total}</Box>
+            </tr>
+          ))}
+        </tbody>
+      </Box>
+    </Panel>
+  );
+}
+
+function TitleFight({ history, players, colorOf, isMe }: Props & { history: WeekendStanding[]; players: string[] }) {
+  const [mode, setMode] = useState<'points' | 'position'>('points');
+  const labels = history.map((h) => `R${h.round}`);
+  const events = history.map((h) => shortName(h.event));
+  const traces = players.map((p) => {
+    const rows = history.map((h) => h.table.find((r) => r.player === p));
+    return {
+      type: 'scatter',
+      mode: 'lines+markers',
+      name: p,
+      x: labels,
+      // before a player's first weekend there's nothing to draw
+      y: rows.map((r) => (!r || !r.weekends ? null : mode === 'points' ? r.total : r.position)),
+      line: { color: colorOf.get(p), width: isMe(p) ? 4 : 2.2 },
+      marker: { size: 6 },
+      customdata: events,
+      hovertemplate: mode === 'points' ? `${p}: %{y} pts after the %{customdata}<extra></extra>` : `${p}: P%{y} after the %{customdata}<extra></extra>`,
+    };
+  });
+  return (
+    <Panel
+      title="The title fight"
+      caption="Click a name in the legend to hide it; double-click to show only that player."
+      actions={
+        <ToggleButtonGroup size="small" exclusive value={mode} onChange={(_, v) => v && setMode(v)}>
+          <ToggleButton value="points">Points</ToggleButton>
+          <ToggleButton value="position">Position</ToggleButton>
+        </ToggleButtonGroup>
+      }
+    >
+      <Plot
+        filename={`predictions-${mode}`}
+        height={400}
+        data={traces}
+        layout={{
+          yaxis: mode === 'points' ? { title: 'Points', rangemode: 'tozero' } : { title: 'Position', autorange: 'reversed', dtick: 1 },
+          xaxis: { type: 'category' },
+          legend: { orientation: 'h', y: -0.15 },
+          margin: { l: 55, r: 16, t: 10, b: 40 },
+        }}
+      />
+    </Panel>
+  );
+}
+
+function Weekends({ history, colorOf, isMe, year }: Props & { history: WeekendStanding[]; year: number }) {
+  return (
+    <Panel title="Weekend by weekend" caption="Newest first. A weekend is won once its race counts.">
+      <Stack divider={<Box sx={{ borderTop: `1px solid ${colors.border}` }} />}>
+        {[...history].reverse().map((h) => {
+          const ranked = [...h.points].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+          return (
+            <Box key={h.round} sx={{ py: 1.25 }}>
+              <Stack direction="row" justifyContent="space-between" alignItems="baseline" spacing={1}>
+                <Typography sx={{ fontWeight: 700 }}>
+                  <Box component="span" sx={{ color: colors.muted, mr: 1 }}>R{h.round}</Box>
+                  {shortName(h.event)}
+                </Typography>
+                <Button size="small" href={routeHref({ page: 'session', year, round: h.round, code: 'R' })} sx={{ flexShrink: 0 }}>
+                  Race →
+                </Button>
+              </Stack>
+              <Typography variant="body2" sx={{ color: colors.muted, mb: 0.75 }}>
+                {h.winners.length
+                  ? `🏁 Won by ${h.winners.join(' and ')} with ${h.points.get(h.winners[0])} points`
+                  : h.partial
+                    ? 'Not all of it revealed yet'
+                    : ranked.length < 2
+                      ? 'Only one player'
+                      : 'No winner yet'}
+              </Typography>
+              <Stack direction="row" spacing={0.75} sx={{ flexWrap: 'wrap', rowGap: 0.75 }}>
+                {ranked.map(([p, pts]) => (
+                  <Chip
+                    key={p}
+                    component="a"
+                    clickable
+                    href={routeHref({ page: 'league', year, player: p })}
+                    size="small"
+                    variant="outlined"
+                    icon={<Dot color={colorOf.get(p)} />}
+                    label={`${p} ${pts}`}
+                    sx={{ fontWeight: isMe(p) ? 800 : 500, borderColor: h.winners.includes(p) ? colorOf.get(p) : colors.border, pl: 0.75, '& .MuiChip-icon': { mr: -0.25 } }}
+                  />
+                ))}
+              </Stack>
+            </Box>
+          );
+        })}
+      </Stack>
+    </Panel>
+  );
+}
+
+type PlayerProps = Props & { player: string; season: SeasonStory; data: ChampionshipData; history: WeekendStanding[]; hidden: (round: number, code: string) => boolean };
+const SESSION_NAMES: Record<string, string> = { Q: 'Qualifying', R: 'Race', S: 'Sprint', SQ: 'Sprint qualifying' };
+
+/** One player's season: what they picked each weekend and what every pick earned. */
+function Player({ player, season, data, history, hidden, colorOf, isMe }: PlayerProps) {
+  const year = season.year;
+  const row = history[history.length - 1].table.find((r) => r.player === player);
+  const back = (
+    <Button href={routeHref({ page: 'league', year })} size="small" sx={{ mb: 1, ml: -1 }}>
+      ← Standings
+    </Button>
+  );
+  if (!row) {
+    return (
+      <Box>
+        {back}
+        <Typography variant="h4" sx={{ fontWeight: 800 }}>{player}</Typography>
+        <Typography sx={{ color: colors.muted, mt: 1 }}>No revealed picks from a player with this name in {year}.</Typography>
+      </Box>
+    );
+  }
+  const codeOf = new Map(season.drivers.map((d) => [d.number, d.code]));
+  const driver = (n: number | null) => (n == null ? '–' : codeOf.get(n) ?? `#${n}`);
+
+  // how good they are at each part of the game, on the sessions shown
+  let exact = 0;
+  let places = 0;
+  let right = 0;
+  let asked = 0;
+  for (const w of data.weekends) {
+    for (const s of w.sessions) {
+      const e = s.entries.find((x) => x.player === player);
+      if (!e?.points || hidden(w.round, s.code)) continue;
+      e.picks.top.forEach((d, i) => {
+        if (d == null) return;
+        places++;
+        if (e.points![i] === 10) exact++;
+      });
+      callsForSession(year, w.round, s.code, s.cars ?? 20).forEach((c, i) => {
+        if (e.picks.calls[c.id] == null) return;
+        asked++;
+        if (e.points![3 + i]) right++;
+      });
+    }
+  }
+  const stats: [string, string][] = [
+    ['Position', `P${row.position}`],
+    ['Points', String(row.total)],
+    ['Weekend wins', String(row.wins)],
+    ['Best weekend', String(row.best)],
+    ['Exact places', `${exact} of ${places}`],
+    ['Questions right', `${right} of ${asked}`],
+  ];
+  const claimed = leaguePlayer(year) === player;
+
+  return (
+    <Box>
+      {back}
+      <Stack direction="row" alignItems="center" sx={{ flexWrap: 'wrap', columnGap: 2, rowGap: 1 }}>
+        <Typography variant="h4" sx={{ fontWeight: 800, wordBreak: 'break-word' }}>
+          <Box component="span" sx={{ display: 'inline-block', width: 16, height: 16, borderRadius: '50%', bgcolor: colorOf.get(player), mr: 1.25 }} />
+          {player}
+        </Typography>
+        {isMe(player) ? (
+          <Stack direction="row" alignItems="center" spacing={1}>
+            <Chip size="small" label="✓ This is you" />
+            {claimed && <Button size="small" onClick={() => setLeaguePlayer(year, null)}>Undo</Button>}
+          </Stack>
+        ) : (
+          <Button size="small" variant="outlined" onClick={() => setLeaguePlayer(year, player)}>This is me</Button>
+        )}
+      </Stack>
+
+      <Box sx={{ mt: 2, display: 'grid', gridTemplateColumns: { xs: 'repeat(3, 1fr)', md: 'repeat(6, 1fr)' }, gap: 1 }}>
+        {stats.map(([label, value]) => (
+          <Paper key={label} sx={{ p: 1.25 }}>
+            <Typography variant="caption" sx={{ color: colors.muted, display: 'block', lineHeight: 1.3 }}>{label}</Typography>
+            <Typography sx={{ fontWeight: 800, fontSize: 18 }}>{value}</Typography>
+          </Paper>
+        ))}
+      </Box>
+
+      <Box sx={{ mt: 3 }}>
+        <Panel title="Picks by weekend" caption="Newest first. Exact place 10 points, right driver in the wrong place 5, each question 3.">
+          <Stack divider={<Box sx={{ borderTop: `1px solid ${colors.border}` }} />}>
+            {[...data.weekends].reverse().map((w) => {
+              const h = history.find((x) => x.round === w.round);
+              const total = h?.points.get(player);
+              const played = w.sessions.some((s) => s.entries.some((e) => e.player === player));
+              return (
+                <Box key={w.round} sx={{ py: 1.5 }}>
+                  <Stack direction="row" justifyContent="space-between" alignItems="baseline" spacing={1}>
+                    <Typography sx={{ fontWeight: 700 }}>
+                      <Box component="span" sx={{ color: colors.muted, mr: 1 }}>R{w.round}</Box>
+                      {shortName(w.event)}
+                      {h?.winners.includes(player) && ' 🏁'}
+                    </Typography>
+                    {total != null && <Typography sx={{ fontWeight: 800, whiteSpace: 'nowrap' }}>{total} pts</Typography>}
+                  </Stack>
+                  {!played && <Typography variant="body2" sx={{ color: colors.muted }}>No picks sent</Typography>}
+                  {w.sessions.map((s) => {
+                    const e = s.entries.find((x) => x.player === player);
+                    if (!e) return null;
+                    const isHeld = hidden(w.round, s.code);
+                    return (
+                      <Box key={s.code} sx={{ mt: 1 }}>
+                        <Typography variant="body2" sx={{ color: colors.muted, mb: 0.5 }}>
+                          <Link href={routeHref({ page: 'session', year, round: w.round, code: s.code })} color="inherit">{SESSION_NAMES[s.code] ?? s.code}</Link>
+                          {isHeld
+                            ? ' · hidden until you reveal it'
+                            : e.points
+                              ? ` · ${e.total} pts${s.top?.length ? ` · result ${s.top.map(driver).join(', ')}` : ''}`
+                              : ' · not scored yet'}
+                        </Typography>
+                        {!isHeld && (
+                          <Stack direction="row" sx={{ flexWrap: 'wrap', gap: 0.75 }}>
+                            {e.picks.top.map((d, i) => (
+                              <Pick key={i} label={`P${i + 1} ${driver(d)}`} points={d == null ? null : e.points?.[i] ?? null} max={10} />
+                            ))}
+                            {callsForSession(year, w.round, s.code, s.cars ?? 20).map((c, i) => {
+                              const a = e.picks.calls[c.id];
+                              return <Pick key={c.id} label={`${c.question} ${a == null ? 'No answer' : a ? 'Yes' : 'No'}`} points={a == null ? null : e.points?.[3 + i] ?? null} max={3} />;
+                            })}
+                          </Stack>
+                        )}
+                      </Box>
+                    );
+                  })}
+                </Box>
+              );
+            })}
+          </Stack>
+        </Panel>
+      </Box>
+    </Box>
+  );
+}
+
+/** One pick and what it earned; grey when it was left blank or isn't scored yet. */
+function Pick({ label, points, max }: { label: string; points: number | null; max: number }) {
+  return (
+    <Chip
+      size="small"
+      variant="outlined"
+      label={`${points == null ? '' : points ? '✓ ' : '✗ '}${label}${points ? ` +${points}` : ''}`}
+      sx={{ height: 'auto', py: 0.25, color: points ? colors.text : colors.muted, bgcolor: points === max ? 'rgba(105,219,124,0.15)' : points ? 'rgba(245,197,24,0.12)' : 'transparent', '& .MuiChip-label': { whiteSpace: 'normal' } }}
+    />
+  );
+}
