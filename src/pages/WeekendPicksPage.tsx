@@ -6,15 +6,16 @@
  * picks (2026/23/Q, 2026/23/R), so scoring and the league work unchanged.
  */
 import { useEffect, useMemo, useState } from 'react';
-import { Alert, Box, Button, Chip, Container, Paper, Stack, TextField, Typography } from '@mui/material';
+import { Alert, Box, Button, Chip, Container, Paper, Stack, Typography } from '@mui/material';
 import type { DriverRef, SeasonEvent } from '../lib/story';
 import { byLastName } from '../lib/story';
 import { loadSeason, loadStory } from '../lib/data';
 import { routeHref, useAsync } from '../hooks';
 import { picksCloseAt, picksOpenAt } from '../lib/championship';
-import { callsForSession, markSent, Picks, picksInbox, picksEmail, savePicks, sentWeekends, setPicksInbox, setPlayerName, useGame, WEEKEND_CODES } from '../lib/game';
+import { callsForSession, markSent, Picks, picksEmail, savePicks, sentWeekends, useGame, WEEKEND_CODES } from '../lib/game';
 import { sessionId } from '../lib/spoilers';
 import { ErrorBox, Loading } from '../components/ui';
+import SendPicks from '../components/SendPicks';
 import { PicksEditor } from '../components/Predictions';
 import { colors } from '../theme';
 
@@ -77,7 +78,7 @@ export default function WeekendPicksPage({ year, round }: { year: number; round:
 
 function Picker({ year, event, drivers }: { year: number; event: SeasonEvent; drivers: DriverRef[] }) {
   const weekend = `${year}/${event.round}`;
-  const { mine, name } = useGame();
+  const { mine } = useGame();
   const closeAt = picksCloseAt(event);
   const [now, setNow] = useState(Date.now());
   useEffect(() => {
@@ -87,18 +88,11 @@ function Picker({ year, event, drivers }: { year: number; event: SeasonEvent; dr
   const closed = closeAt != null && now >= closeAt;
   const codes = WEEKEND_CODES.filter((c) => event.sessions.some((s) => s.code === c));
   const [drafts, setDrafts] = useState<Record<string, Picks>>(() => Object.fromEntries(codes.map((c) => [c, mine[sessionId(year, event.round, c)] ?? empty()])));
-  const [nameDraft, setNameDraft] = useState(name);
-  const [inboxDraft, setInboxDraft] = useState(picksInbox());
-  const [copied, setCopied] = useState(false);
   const sent = sentWeekends()[weekend];
   const byNumber = useMemo(() => new Map(drivers.map((d) => [d.number, d])), [drivers]);
   const calls = (c: string) => callsForSession(year, event.round, c, drivers.length);
 
   const picked = codes.some((c) => drafts[c].top.some((x) => x != null));
-  const player = nameDraft.trim();
-  const inbox = inboxDraft.trim();
-  const inboxOk = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(inbox);
-  const ready = picked && !!player && inboxOk;
 
   const summary = codes.flatMap((c) => {
     const d = drafts[c];
@@ -107,16 +101,6 @@ function Picker({ year, event, drivers }: { year: number; event: SeasonEvent; dr
       ...calls(c).filter((q) => d.calls[q.id] != null).map((q) => `  ${q.question} ${d.calls[q.id] ? 'Yes' : 'No'}`),
     ];
   });
-  const at = new Date().toISOString();
-  const mail = ready ? picksEmail(inbox, { v: 1, n: player, w: weekend, p: Object.fromEntries(codes.map((c) => [c, { ...drafts[c], at }])) }, event.name, summary) : undefined;
-
-  const lockIn = () => {
-    for (const c of codes) savePicks(sessionId(year, event.round, c), { ...drafts[c], at });
-    if (player !== name) setPlayerName(player);
-    if (inbox !== picksInbox()) setPicksInbox(inbox);
-    markSent(weekend);
-  };
-
   const openAt = picksOpenAt(event);
   const early = openAt != null && now < openAt;
   const closes = closeAt ? new Date(closeAt).toLocaleString(undefined, { weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' }) : '';
@@ -157,54 +141,19 @@ function Picker({ year, event, drivers }: { year: number; event: SeasonEvent; dr
       ))}
 
       {!closed && !early && (
-        <Paper variant="outlined" sx={{ p: 2 }}>
-          <Typography variant="h6" sx={{ mb: 1.5 }}>
-            Lock them in
-          </Typography>
-          <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} sx={{ mb: 1.5 }}>
-            <TextField size="small" label="Your name" value={nameDraft} onChange={(e) => setNameDraft(e.target.value.slice(0, 24))} sx={{ minWidth: 180 }} />
-            {!picksInbox() && (
-              <TextField
-                size="small"
-                label="Send picks to"
-                placeholder="the address your F1 Analysis emails come from"
-                value={inboxDraft}
-                onChange={(e) => setInboxDraft(e.target.value)}
-                error={!!inbox && !inboxOk}
-                helperText="Filled in for you when you open this page from the pre-weekend email."
-                sx={{ flex: 1 }}
-              />
-            )}
-          </Stack>
-          <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} alignItems={{ sm: 'center' }}>
-            <Button variant="contained" size="large" disabled={!ready} href={mail?.gmail} target="_blank" rel="noopener" onClick={lockIn} sx={{ textTransform: 'none', fontWeight: 700 }}>
-              {sent ? 'Send my new picks with Gmail 📧' : 'Lock in with Gmail 📧'}
-            </Button>
-            <Button variant="outlined" color="inherit" disabled={!ready} href={mail?.mailto} onClick={lockIn} sx={{ textTransform: 'none' }}>
-              Other mail app
-            </Button>
-            <Button
-              color="inherit"
-              disabled={!ready}
-              onClick={async () => {
-                if (!mail) return;
-                lockIn();
-                try {
-                  await navigator.clipboard.writeText(`To: ${inbox}\nSubject: ${mail.subject}\n\n${mail.body}`);
-                  setCopied(true);
-                } catch {
-                  // clipboard blocked
-                }
-              }}
-              sx={{ textTransform: 'none', color: colors.muted }}
-            >
-              {copied ? 'Copied ✓' : 'Copy instead'}
-            </Button>
-          </Stack>
-          <Typography variant="body2" sx={{ color: colors.muted, mt: 1 }}>
-            Opens an email with the picks written out: just press Send. No mail app? Copy it and send it from anywhere. They're also saved on this device.
-          </Typography>
-        </Paper>
+        <SendPicks
+          picked={picked}
+          sent={!!sent}
+          build={(inbox, player) => {
+            const at = new Date().toISOString();
+            return picksEmail(inbox, { v: 1, n: player, w: weekend, p: Object.fromEntries(codes.map((c) => [c, { ...drafts[c], at }])) }, event.name, summary);
+          }}
+          onSend={() => {
+            const at = new Date().toISOString();
+            for (const c of codes) savePicks(sessionId(year, event.round, c), { ...drafts[c], at });
+            markSent(weekend);
+          }}
+        />
       )}
 
       <Box sx={{ mt: 3 }}>

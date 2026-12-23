@@ -16,7 +16,7 @@ import { colors } from '../theme';
 export default function BottomNav({ route }: { route: Route }) {
   const { enabled, setEnabled } = useSpoilers();
   const year = route.page === 'latest' ? new Date().getUTCFullYear() : route.year;
-  const value = route.page === 'latest' ? 'latest' : route.page === 'season' || route.page === 'league' ? 'season' : 'weekend';
+  const value = route.page === 'latest' ? 'latest' : route.page === 'season' || route.page === 'league' || route.page === 'season-picks' ? 'season' : 'weekend';
   return (
     <Paper elevation={8} sx={{ display: { xs: 'block', md: 'none' }, position: 'fixed', left: 0, right: 0, bottom: 0, zIndex: 20, borderTop: `1px solid ${colors.border}`, pb: 'env(safe-area-inset-bottom)' }}>
       <BottomNavigation showLabels value={value} sx={{ bgcolor: 'rgba(16,16,20,0.97)' }}>

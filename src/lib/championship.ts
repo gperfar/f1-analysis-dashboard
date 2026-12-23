@@ -9,6 +9,7 @@
  * has closed.
  */
 import { callsForSession, Picks, score, topThree, WEEKEND_CODES, WeekendEntry } from './game';
+import { cleanSeasonPicks, SEASON_PICKS_OPEN, SeasonEntry, SeasonOutcome, SeasonPicks, scoreSeason } from './seasonPicks';
 import type { SeasonEvent, SeasonStory, SessionStory } from './story';
 
 export const CHAMPIONSHIP_VERSION = 1;
@@ -18,6 +19,12 @@ export interface ReceivedEntry {
   from: string;
   receivedAt: number;
   entry: WeekendEntry;
+}
+
+export interface ReceivedSeasonEntry {
+  from: string;
+  receivedAt: number;
+  seasonEntry: SeasonEntry;
 }
 
 export interface ChampionshipSession {
@@ -34,6 +41,12 @@ export interface ChampionshipData {
   builtAt: string;
   year: number;
   weekends: { round: number; event: string; sessions: ChampionshipSession[] }[];
+  /** Season picks, once they've closed. */
+  season?: {
+    entries: { player: string; picks: SeasonPicks }[];
+    /** Codes of drivers who had won a Grand Prix before this season. */
+    pastWinners: string[];
+  };
 }
 
 /** When picks close: the start of the weekend's first qualifying session. */
@@ -53,6 +66,14 @@ export function picksOpenAt(e: SeasonEvent): number | null {
 export function arePicksOpen(e: SeasonEvent, now = Date.now()): boolean {
   const close = picksCloseAt(e);
   return close != null && now < close && now >= close - PICKS_OPEN_MS;
+}
+
+/** Season picks close with the first weekend's: at the season's first qualifying. */
+export const seasonPicksCloseAt = (season: SeasonStory): number | null => (season.events[0] ? picksCloseAt(season.events[0]) : null);
+export function areSeasonPicksOpen(season: SeasonStory, now = Date.now()): boolean {
+  const open = SEASON_PICKS_OPEN[season.year];
+  const close = seasonPicksCloseAt(season);
+  return !!open && close != null && now >= Date.parse(open) && now < close;
 }
 
 /** A nickname that's safe to publish: short, one line, and never an email address. */
@@ -83,22 +104,28 @@ interface BuildInput {
   season: SeasonStory;
   /** Every picks email found, any season, any order. */
   received: ReceivedEntry[];
+  receivedSeason?: ReceivedSeasonEntry[];
+  /** Codes of drivers who won a Grand Prix before this season. */
+  pastWinners?: string[];
   /** The last published file: its picks stay if their email is gone or the inbox can't be read. */
   previous: ChampionshipData | null;
   story: (round: number, code: string) => Promise<SessionStory | null>;
   now?: number;
 }
 
-export async function buildChampionship({ season, received, previous, story, now = Date.now() }: BuildInput): Promise<{ data: ChampionshipData; late: number; waiting: number }> {
+export async function buildChampionship({ season, received, receivedSeason = [], pastWinners = [], previous, story, now = Date.now() }: BuildInput): Promise<{ data: ChampionshipData; late: number; waiting: number }> {
   const { year } = season;
   const mails = received.filter((r) => r.entry.w.startsWith(`${year}/`)).sort((a, b) => a.receivedAt - b.receivedAt);
+
+  const seasonMails = receivedSeason.filter((r) => r.seasonEntry.y === year).sort((a, b) => a.receivedAt - b.receivedAt);
 
   // One player per address, under the first nickname they used this season.
   const nameOf = new Map<string, string>();
   const taken = new Set<string>();
-  for (const m of mails) {
+  const named = [...mails.map((m) => ({ ...m, n: m.entry.n })), ...seasonMails.map((m) => ({ ...m, n: m.seasonEntry.n }))].sort((a, b) => a.receivedAt - b.receivedAt);
+  for (const m of named) {
     if (nameOf.has(m.from)) continue;
-    const base = cleanName(m.entry.n);
+    const base = cleanName(m.n);
     let name = base;
     for (let i = 2; taken.has(name.toLowerCase()); i++) name = `${base} ${i}`;
     taken.add(name.toLowerCase());
@@ -146,7 +173,24 @@ export async function buildChampionship({ season, received, previous, story, now
     }
     if (sessions.length) weekends.push({ round: event.round, event: event.name, sessions });
   }
-  return { data: { version: CHAMPIONSHIP_VERSION, builtAt: new Date(now).toISOString(), year, weekends }, late, waiting };
+  // season picks: the same rules, closing with the first weekend's
+  let seasonPicks = previous?.season;
+  const closeAt = seasonPicksCloseAt(season);
+  if (closeAt != null && seasonMails.length) {
+    const latest = new Map<string, SeasonPicks>();
+    for (const m of seasonMails) {
+      const picks = cleanSeasonPicks(m.seasonEntry.p, year);
+      if (m.receivedAt >= closeAt) late++;
+      else if (picks) latest.set(nameOf.get(m.from)!, picks);
+    }
+    if (now < closeAt) waiting += latest.size;
+    else {
+      const kept = new Map((seasonPicks?.entries ?? []).map((e) => [e.player, e.picks]));
+      latest.forEach((picks, player) => kept.set(player, picks));
+      if (kept.size) seasonPicks = { entries: [...kept].map(([player, picks]) => ({ player, picks })), pastWinners };
+    }
+  }
+  return { data: { version: CHAMPIONSHIP_VERSION, builtAt: new Date(now).toISOString(), year, weekends, ...(seasonPicks ? { season: seasonPicks } : {}) }, late, waiting };
 }
 
 export interface Standing {
@@ -159,9 +203,16 @@ export interface Standing {
   best: number;
 }
 
-/** The table, counting only scored sessions that `visible` lets through. */
-export function standings(data: ChampionshipData, visible: (round: number, code: string) => boolean = () => true): Standing[] {
+/** What the season picks pay each player: only once the season is over (and shown in full), else null. */
+export function seasonPayout(data: ChampionshipData, outcome: SeasonOutcome): Map<string, number> | null {
+  if (!outcome.complete || !data.season) return null;
+  return new Map(data.season.entries.map((e) => [e.player, scoreSeason(outcome, e.picks).total]));
+}
+
+/** The table, counting only scored sessions that `visible` lets through, plus the season picks' `payout` once there is one. */
+export function standings(data: ChampionshipData, visible: (round: number, code: string) => boolean = () => true, payout: Map<string, number> | null = null): Standing[] {
   const rows = new Map<string, Standing>();
+  for (const e of data.season?.entries ?? []) rows.set(e.player, { player: e.player, position: 0, total: payout?.get(e.player) ?? 0, weekends: 0, wins: 0, best: 0 });
   for (const w of data.weekends) {
     const points = new Map<string, number>();
     let whole = true;
@@ -204,7 +255,7 @@ export interface WeekendStanding {
 }
 
 /** The table after every weekend, oldest first: places gained and lost, weekend winners, the title fight. */
-export function standingsHistory(data: ChampionshipData, visible: (round: number, code: string) => boolean = () => true): WeekendStanding[] {
+export function standingsHistory(data: ChampionshipData, visible: (round: number, code: string) => boolean = () => true, payout: Map<string, number> | null = null): WeekendStanding[] {
   const out: WeekendStanding[] = [];
   let before: Map<string, number> | null = null;
   data.weekends.forEach((w, i) => {
@@ -215,7 +266,8 @@ export function standingsHistory(data: ChampionshipData, visible: (round: number
       else for (const e of s.entries) if (e.total != null) points.set(e.player, (points.get(e.player) ?? 0) + e.total);
     }
     if (!points.size) return; // nothing to show yet: hidden or not scored
-    const upTo = standings({ ...data, weekends: data.weekends.slice(0, i + 1) }, visible);
+    // the season picks are paid with the last weekend
+    const upTo = standings({ ...data, weekends: data.weekends.slice(0, i + 1) }, visible, i === data.weekends.length - 1 ? payout : null);
     const prev = standings({ ...data, weekends: data.weekends.slice(0, i) }, visible);
     const winsBefore = new Map(prev.map((r) => [r.player, r.wins]));
     const table = upTo.map((r) => ({ ...r, moved: before?.has(r.player) ? before.get(r.player)! - r.position : null }));

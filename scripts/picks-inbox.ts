@@ -11,9 +11,9 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { ImapFlow } from 'imapflow';
 import { simpleParser } from 'mailparser';
-import { buildChampionship, ChampionshipData, CHAMPIONSHIP_VERSION, ReceivedEntry } from '../src/lib/championship';
+import { buildChampionship, ChampionshipData, CHAMPIONSHIP_VERSION, ReceivedEntry, ReceivedSeasonEntry } from '../src/lib/championship';
 import { decodeEntry, ENTRY_PREFIX } from '../src/lib/game';
-import type { WeekendEntry } from '../src/lib/game';
+import { decodeSeasonEntry, GRIDS, SEASON_PREFIX, WINNERS_BEFORE_2023 } from '../src/lib/seasonPicks';
 import type { SeasonStory, SessionStory } from '../src/lib/story';
 import { emailConfigured } from './email';
 
@@ -21,20 +21,25 @@ import { emailConfigured } from './email';
 const SUBJECT = /^\s*F1 picks\b/i;
 
 /** Find the code, even if a mail app broke it over several lines. */
-export function findEntry(text: string): WeekendEntry | null {
-  const at = text.indexOf(ENTRY_PREFIX);
+function findCode<T>(text: string, prefix: string, decode: (text: string) => T | null): T | null {
+  const at = text.indexOf(prefix);
   if (at < 0) return null;
   let joined = '';
   for (const line of text.slice(at).split(/\s+/).slice(0, 40)) {
     joined += line;
-    const entry = decodeEntry(joined);
+    const entry = decode(joined);
     if (entry) return entry;
   }
   return null;
 }
 
+export const findEntry = (text: string) => findCode(text, ENTRY_PREFIX, decodeEntry);
+export const findSeasonEntry = (text: string) => findCode(text, SEASON_PREFIX, decodeSeasonEntry);
+
+export type Received = ReceivedEntry | ReceivedSeasonEntry;
+
 /** One raw email to an entry, or null if it isn't a picks email we can trust. */
-export async function parsePicksMail(raw: Buffer, receivedAt: number): Promise<ReceivedEntry | null> {
+export async function parsePicksMail(raw: Buffer, receivedAt: number): Promise<Received | null> {
   const mail = await simpleParser(raw, { skipImageLinks: true });
   const from = mail.from?.value[0]?.address?.toLowerCase();
   if (!from || !SUBJECT.test(mail.subject ?? '')) return null;
@@ -43,13 +48,15 @@ export async function parsePicksMail(raw: Buffer, receivedAt: number): Promise<R
   if (/\bdmarc=fail\b/i.test(verdict)) return null;
   const html = typeof mail.html === 'string' ? mail.html.replace(/<[^>]+>/g, '') : '';
   const entry = findEntry(mail.text ?? '') ?? findEntry(html);
-  return entry ? { from, receivedAt, entry } : null;
+  if (entry) return { from, receivedAt, entry };
+  const seasonEntry = findSeasonEntry(mail.text ?? '') ?? findSeasonEntry(html);
+  return seasonEntry ? { from, receivedAt, seasonEntry } : null;
 }
 
 /** Every picks email since last January, from All Mail (so archived ones count) and spam. */
-export async function readPicksInbox(now = Date.now()): Promise<{ received: ReceivedEntry[]; unreadable: number }> {
+export async function readPicksInbox(now = Date.now()): Promise<{ received: Received[]; unreadable: number }> {
   const client = new ImapFlow({ host: 'imap.gmail.com', port: 993, secure: true, auth: { user: process.env.GMAIL_USER!, pass: process.env.GMAIL_APP_PASSWORD! }, logger: false });
-  const received: ReceivedEntry[] = [];
+  const received: Received[] = [];
   let unreadable = 0;
   // without a listener a dropped connection would crash the whole build
   client.on('error', () => {});
@@ -85,25 +92,52 @@ async function readJson<T>(path: string): Promise<T | null> {
   }
 }
 
+/** Everyone who had won a Grand Prix before `year`, by code: "does anyone win their first?" needs it. */
+async function pastWinners(out: string, year: number): Promise<string[]> {
+  const codes = new Set(WINNERS_BEFORE_2023);
+  for (let y = 2023; y < year; y++) {
+    const s = await readJson<SeasonStory>(join(out, String(y), 'season.json'));
+    for (const e of s?.events ?? []) {
+      const code = s!.drivers.find((d) => d.number === e.podium[0])?.code;
+      if (code) codes.add(code);
+    }
+  }
+  return [...codes].sort();
+}
+
+/** Drivers or teams on our hand-written grid that the feed doesn't know (checked once it has the season's drivers). */
+export function gridMismatch(season: SeasonStory): string[] {
+  const list = GRIDS[season.year];
+  if (!list || !season.drivers.length) return [];
+  return list.filter((g) => !season.drivers.some((d) => d.code === g.code && d.team === g.team)).map((g) => `${g.code} (${g.team})`);
+}
+
 /** Score `received` into {year}/championship.json. Null when nobody has played that season. */
-export async function writeChampionship(out: string, year: number, received: ReceivedEntry[], now = Date.now()) {
+export async function writeChampionship(out: string, year: number, received: Received[], now = Date.now()) {
   const season = await readJson<SeasonStory>(join(out, String(year), 'season.json'));
   if (!season) return null;
   const path = join(out, String(year), 'championship.json');
   const saved = await readJson<ChampionshipData>(path);
   const previous = saved?.version === CHAMPIONSHIP_VERSION ? saved : null;
-  const result = await buildChampionship({ season, received, previous, now, story: (round, code) => readJson<SessionStory>(join(out, String(year), String(round), `${code}.json`)) });
-  const unchanged = JSON.stringify(previous?.weekends ?? []) === JSON.stringify(result.data.weekends);
+  const result = await buildChampionship({
+    season,
+    received: received.filter((r): r is ReceivedEntry => 'entry' in r),
+    receivedSeason: received.filter((r): r is ReceivedSeasonEntry => 'seasonEntry' in r),
+    pastWinners: GRIDS[year] ? await pastWinners(out, year) : [],
+    previous, now, story: (round, code) => readJson<SessionStory>(join(out, String(year), String(round), `${code}.json`)) });
+  const unchanged = JSON.stringify([previous?.weekends ?? [], previous?.season]) === JSON.stringify([result.data.weekends, result.data.season]);
+  const odd = gridMismatch(season);
+  if (odd.length) console.warn(`! ${year} season picks: the feed doesn't have ${odd.join(', ')}; check GRIDS in src/lib/seasonPicks.ts`);
   if (!unchanged) {
     await mkdir(dirname(path), { recursive: true });
     await writeFile(path, JSON.stringify(result.data));
   }
-  return result.data.weekends.length || result.waiting || result.late ? { ...result, unchanged } : null;
+  return result.data.weekends.length || result.data.season || result.waiting || result.late ? { ...result, unchanged } : null;
 }
 
 /** The build's step: read the inbox, then score this season and the last. */
 export async function updateChampionship(out: string, years: number[]) {
-  let received: ReceivedEntry[] = [];
+  let received: Received[] = [];
   if (emailConfigured()) {
     try {
       const inbox = await readPicksInbox();

@@ -26,7 +26,7 @@ const FRIENDS_KEY = 'f1:friends';
 const NAME_KEY = 'f1:player';
 const LEAGUE_KEY = 'f1:league-me';
 
-function read<T>(key: string, fallback: T): T {
+export function read<T>(key: string, fallback: T): T {
   try {
     const raw = localStorage.getItem(key);
     return raw === null ? fallback : (JSON.parse(raw) as T);
@@ -34,7 +34,7 @@ function read<T>(key: string, fallback: T): T {
     return fallback;
   }
 }
-function write(key: string, value: unknown) {
+export function write(key: string, value: unknown) {
   try {
     localStorage.setItem(key, JSON.stringify(value));
   } catch {
@@ -328,24 +328,28 @@ export interface WeekendEntry {
 
 export const ENTRY_PREFIX = 'F1PICKS1:';
 
-export const encodeEntry = (entry: WeekendEntry) => ENTRY_PREFIX + toBase64Url(JSON.stringify(entry));
-
-/** Read an entry back from an email body (used by the data build). */
-export function decodeEntry(text: string): WeekendEntry | null {
-  const m = text.match(/F1PICKS1:([A-Za-z0-9_-]+)/);
+/** Picks as a line of text that survives an email. */
+export const entryCode = (prefix: string, entry: unknown) => prefix + toBase64Url(JSON.stringify(entry));
+export function readEntryCode<T>(text: string, prefix: string): T | null {
+  const m = text.match(new RegExp(`${prefix}([A-Za-z0-9_-]+)`));
   if (!m) return null;
   try {
-    const e = JSON.parse(fromBase64Url(m[1])) as WeekendEntry;
-    return e?.v === 1 && typeof e.n === 'string' && /^\d{4}\/\d{1,2}$/.test(e.w) && e.p && typeof e.p === 'object' ? e : null;
+    return JSON.parse(fromBase64Url(m[1])) as T;
   } catch {
     return null;
   }
 }
 
-/** The email that locks in a weekend's picks, readable by people and by the build. */
-export function picksEmail(inbox: string, entry: WeekendEntry, event: string, summary: string[]) {
-  const subject = `F1 picks · ${entry.w} ${event} · ${entry.n}`;
-  const body = [`${entry.n}'s picks for the ${event}:`, '', ...summary, '', 'Just press Send. (Keep the code below: it is what gets scored.)', '', encodeEntry(entry)].join('\n');
+export const encodeEntry = (entry: WeekendEntry) => entryCode(ENTRY_PREFIX, entry);
+
+/** Read an entry back from an email body (used by the data build). */
+export function decodeEntry(text: string): WeekendEntry | null {
+  const e = readEntryCode<WeekendEntry>(text, ENTRY_PREFIX);
+  return e?.v === 1 && typeof e.n === 'string' && /^\d{4}\/\d{1,2}$/.test(e.w) && e.p && typeof e.p === 'object' ? e : null;
+}
+
+/** A ready-to-send email, as links that open it. */
+export function mailLinks(inbox: string, subject: string, body: string) {
   const q = (k: string, v: string) => `${k}=${encodeURIComponent(v)}`;
   return {
     subject,
@@ -355,4 +359,11 @@ export function picksEmail(inbox: string, entry: WeekendEntry, event: string, su
     /** Opens Gmail's compose window in the browser. */
     gmail: `https://mail.google.com/mail/?view=cm&fs=1&${q('to', inbox)}&${q('su', subject)}&${q('body', body)}`,
   };
+}
+
+/** The email that locks in a weekend's picks, readable by people and by the build. */
+export function picksEmail(inbox: string, entry: WeekendEntry, event: string, summary: string[]) {
+  const subject = `F1 picks · ${entry.w} ${event} · ${entry.n}`;
+  const body = [`${entry.n}'s picks for the ${event}:`, '', ...summary, '', 'Just press Send. (Keep the code below: it is what gets scored.)', '', encodeEntry(entry)].join('\n');
+  return mailLinks(inbox, subject, body);
 }

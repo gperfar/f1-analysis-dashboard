@@ -9,9 +9,11 @@ import { Box, Button, Chip, Container, Link, Paper, Stack, ToggleButton, ToggleB
 import Plot from '../components/Plot';
 import { ErrorBox, Loading, Panel } from '../components/ui';
 import { loadChampionship, loadSeason } from '../lib/data';
-import { ChampionshipData, standingsHistory, WeekendStanding } from '../lib/championship';
+import { ChampionshipData, seasonPayout, standingsHistory, WeekendStanding } from '../lib/championship';
 import { isHidden, useSpoilers } from '../lib/spoilers';
 import { callsForSession, isLeagueMe, leaguePlayer, setLeaguePlayer, useGame } from '../lib/game';
+import { DRIVER_FIELDS, GRIDS, SeasonOutcome, seasonOutcome, scoreSeason, SEASON_MAX, SeasonScoreItem } from '../lib/seasonPicks';
+import { spoilerSafe } from '../lib/spoilerSafe';
 import type { SeasonStory } from '../lib/story';
 import { routeHref, useAsync } from '../hooks';
 import { colors } from '../theme';
@@ -42,13 +44,30 @@ function League({ season, data, player }: { season: SeasonStory; data: Champions
   useGame(); // re-render when the nickname or "This is me" changes
   const hidden = (round: number, code: string) =>
     isHidden(season.year, round, code, season.events.find((e) => e.round === round)?.sessions.find((s) => s.code === code)?.dateEnd);
-  const history = data ? standingsHistory(data, (round, code) => !hidden(round, code)) : [];
+  const outcome = seasonOutcome(spoilerSafe(season, isHidden).season, data?.season?.pastWinners ?? []);
+  const payout = data ? seasonPayout(data, outcome) : null;
+  const history = data ? standingsHistory(data, (round, code) => !hidden(round, code), payout) : [];
 
   const back = (
     <Button href={routeHref({ page: 'season', year: season.year })} size="small" sx={{ mb: 1, ml: -1 }}>
       ← {season.year} season
     </Button>
   );
+  if (!history.length && data?.season) {
+    // season picks are in, but no weekend has been scored (or revealed) yet
+    const names = data.season.entries.map((e) => e.player).sort((a, b) => a.localeCompare(b));
+    const colorOf = new Map(names.map((p, i) => [p, PALETTE[i % PALETTE.length]]));
+    const isMe = (p: string) => isLeagueMe(season.year, p, names);
+    if (player) return <SeasonOnlyPlayer player={player} data={data} outcome={outcome} year={season.year} />;
+    return (
+      <Box>
+        {back}
+        <Typography variant="h4" sx={{ fontWeight: 800 }}>🏆 Predictions championship {season.year}</Typography>
+        <Typography sx={{ color: colors.muted, fontSize: 18, mt: 1, mb: 3, maxWidth: 820 }}>The season picks are in. The table starts once the first weekend is scored and revealed.</Typography>
+        <SeasonPicksTable data={data} outcome={outcome} colorOf={colorOf} isMe={isMe} year={season.year} />
+      </Box>
+    );
+  }
   if (!history.length) {
     return (
       <Box>
@@ -68,7 +87,7 @@ function League({ season, data, player }: { season: SeasonStory; data: Champions
   const colorOf = new Map([...players].sort((a, b) => a.localeCompare(b)).map((p, i) => [p, PALETTE[i % PALETTE.length]]));
   const [first, second] = latest.table;
   const isMe = (p: string) => isLeagueMe(season.year, p, players);
-  if (player) return <Player player={player} season={season} data={data!} history={history} hidden={hidden} colorOf={colorOf} isMe={isMe} />;
+  if (player) return <Player player={player} season={season} outcome={outcome} data={data!} history={history} hidden={hidden} colorOf={colorOf} isMe={isMe} />;
 
   return (
     <Box>
@@ -91,11 +110,16 @@ function League({ season, data, player }: { season: SeasonStory; data: Champions
       ) : null}
 
       <Box sx={{ mt: 3 }}>
-        <Table weekend={latest} colorOf={colorOf} isMe={isMe} year={season.year} />
+        <Table weekend={latest} colorOf={colorOf} isMe={isMe} year={season.year} paid={!!payout} />
       </Box>
       {history.length > 1 && (
         <Box sx={{ mt: 3 }}>
           <TitleFight history={history} players={players} colorOf={colorOf} isMe={isMe} />
+        </Box>
+      )}
+      {data!.season && (
+        <Box sx={{ mt: 3 }}>
+          <SeasonPicksTable data={data!} outcome={outcome} colorOf={colorOf} isMe={isMe} year={season.year} />
         </Box>
       )}
       <Box sx={{ mt: 3 }}>
@@ -122,9 +146,9 @@ function Moved({ n }: { n: number | null }) {
   );
 }
 
-function Table({ weekend, colorOf, isMe, year }: Props & { weekend: WeekendStanding; year: number }) {
+function Table({ weekend, colorOf, isMe, year, paid }: Props & { weekend: WeekendStanding; year: number; paid: boolean }) {
   return (
-    <Panel title="Standings" caption={`After the ${weekend.event}. Arrows show places gained or lost that weekend. Tap a name to see their picks.`}>
+    <Panel title="Standings" caption={`After the ${weekend.event}. Arrows show places gained or lost that weekend. ${paid ? 'Points include the season picks. ' : ''}Tap a name to see their picks.`}>
       <Box
         component="table"
         sx={{
@@ -271,11 +295,11 @@ function Weekends({ history, colorOf, isMe, year }: Props & { history: WeekendSt
   );
 }
 
-type PlayerProps = Props & { player: string; season: SeasonStory; data: ChampionshipData; history: WeekendStanding[]; hidden: (round: number, code: string) => boolean };
+type PlayerProps = Props & { player: string; season: SeasonStory; data: ChampionshipData; outcome: SeasonOutcome; history: WeekendStanding[]; hidden: (round: number, code: string) => boolean };
 const SESSION_NAMES: Record<string, string> = { Q: 'Qualifying', R: 'Race', S: 'Sprint', SQ: 'Sprint qualifying' };
 
 /** One player's season: what they picked each weekend and what every pick earned. */
-function Player({ player, season, data, history, hidden, colorOf, isMe }: PlayerProps) {
+function Player({ player, season, data, outcome, history, hidden, colorOf, isMe }: PlayerProps) {
   const year = season.year;
   const row = history[history.length - 1].table.find((r) => r.player === player);
   const back = (
@@ -353,6 +377,8 @@ function Player({ player, season, data, history, hidden, colorOf, isMe }: Player
         ))}
       </Box>
 
+      <SeasonPicksPanel player={player} data={data} outcome={outcome} year={year} />
+
       <Box sx={{ mt: 3 }}>
         <Panel title="Picks by weekend" caption="Newest first. Exact place 10 points, right driver in the wrong place 5, each question 3.">
           <Stack divider={<Box sx={{ borderTop: `1px solid ${colors.border}` }} />}>
@@ -418,5 +444,76 @@ function Pick({ label, points, max }: { label: string; points: number | null; ma
       label={`${points == null ? '' : points ? '✓ ' : '✗ '}${label}${points ? ` +${points}` : ''}`}
       sx={{ height: 'auto', py: 0.25, color: points ? colors.text : colors.muted, bgcolor: points === max ? 'rgba(105,219,124,0.15)' : points ? 'rgba(245,197,24,0.12)' : 'transparent', '& .MuiChip-label': { whiteSpace: 'normal' } }}
     />
+  );
+}
+
+// -- season picks -------------------------------------------------------------------------
+
+const seasonCaption = (o: SeasonOutcome) =>
+  o.complete ? 'Paid: these points are in the table.' : o.races ? `If the season ended today, after ${plural(o.races, 'race')}. The points are only paid when the last race is run.` : 'Points appear once the first race is run, and are paid when the last one is.';
+
+/** Everyone's season picks and what they'd be worth now. */
+function SeasonPicksTable({ data, outcome, colorOf, isMe, year }: Props & { data: ChampionshipData; outcome: SeasonOutcome; year: number }) {
+  const rows = data.season!.entries.map((e) => ({ ...e, score: scoreSeason(outcome, e.picks) })).sort((a, b) => b.score.total - a.score.total || a.player.localeCompare(b.player));
+  return (
+    <Panel title="🔮 Season picks" caption={`${seasonCaption(outcome)} Tap a name to see all of them.`}>
+      <Box component="table" sx={{ width: '100%', borderCollapse: 'collapse', fontVariantNumeric: 'tabular-nums', '& th': { color: colors.muted, fontSize: 12, fontWeight: 600, py: 0.5 }, '& td': { borderTop: `1px solid ${colors.border}`, py: 1 }, '& th, & td': { textAlign: 'left', pr: 1 }, '& th:last-of-type, & td:last-of-type': { textAlign: 'right', pr: 0 } }}>
+        <thead>
+          <tr>
+            <th>Player</th>
+            <th>Champion</th>
+            <th>Constructors</th>
+            <th>{outcome.complete ? 'Points' : 'Today'}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((r) => (
+            <tr key={r.player}>
+              <Box component="td" sx={{ fontWeight: isMe(r.player) ? 800 : 600, wordBreak: 'break-word' }}>
+                <Stack direction="row" alignItems="center">
+                  <Dot color={colorOf.get(r.player)} />
+                  <Link href={routeHref({ page: 'league', year, player: r.player })} color="inherit" sx={{ textDecorationColor: colors.muted, textUnderlineOffset: 3 }}>{r.player}</Link>
+                </Stack>
+              </Box>
+              <td>{r.picks.champion ?? '–'}</td>
+              <td>{r.picks.team ?? '–'}</td>
+              <Box component="td" sx={{ fontWeight: 800 }}>{outcome.races ? r.score.total : '–'}</Box>
+            </tr>
+          ))}
+        </tbody>
+      </Box>
+    </Panel>
+  );
+}
+
+/** One player's season picks, each with how it stands. */
+function SeasonPicksPanel({ player, data, outcome, year }: { player: string; data: ChampionshipData; outcome: SeasonOutcome; year: number }) {
+  const entry = data.season?.entries.find((e) => e.player === player);
+  if (!entry) return null;
+  const s = scoreSeason(outcome, entry.picks);
+  const names = new Map((GRIDS[year] ?? []).map((d) => [d.code, d.name]));
+  const show = (it: SeasonScoreItem) => (it.pick == null ? 'No pick' : (DRIVER_FIELDS as readonly string[]).includes(it.id) ? names.get(it.pick) ?? it.pick : it.pick);
+  return (
+    <Box sx={{ mt: 3 }}>
+      <Panel title={`🔮 Season picks${outcome.races ? ` · ${s.total} of ${SEASON_MAX}${outcome.complete ? '' : ' today'}` : ''}`} caption={seasonCaption(outcome)}>
+        {s.items.map((it) => (
+          <Stack key={it.id} direction="row" spacing={1.5} alignItems="baseline" sx={{ py: 0.9, borderTop: `1px solid ${colors.border}`, '&:first-of-type': { borderTop: 'none' } }}>
+            <Typography variant="body2" sx={{ color: colors.muted, flex: 1 }}>{it.label}</Typography>
+            <Typography sx={{ fontWeight: 700, textAlign: 'right', color: it.pick == null ? colors.muted : undefined }}>{show(it)}</Typography>
+            <Typography sx={{ width: 40, textAlign: 'right', fontWeight: 800, color: it.points ? '#3ddc84' : colors.muted }}>{!it.known || it.pick == null ? '–' : it.points ? `+${it.points}` : '0'}</Typography>
+          </Stack>
+        ))}
+      </Panel>
+    </Box>
+  );
+}
+
+function SeasonOnlyPlayer({ player, data, outcome, year }: { player: string; data: ChampionshipData; outcome: SeasonOutcome; year: number }) {
+  return (
+    <Box>
+      <Button href={routeHref({ page: 'league', year })} size="small" sx={{ mb: 1, ml: -1 }}>← Standings</Button>
+      <Typography variant="h4" sx={{ fontWeight: 800 }}>{player}</Typography>
+      {data.season?.entries.some((e) => e.player === player) ? <SeasonPicksPanel player={player} data={data} outcome={outcome} year={year} /> : <Typography sx={{ color: colors.muted, mt: 1 }}>No revealed picks from a player with this name in {year}.</Typography>}
+    </Box>
   );
 }

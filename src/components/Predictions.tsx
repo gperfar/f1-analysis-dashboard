@@ -9,7 +9,9 @@ import { byLastName } from '../lib/story';
 import { Call, callsFor, challengeLink, isLeagueMe, Picks, savePicks, score, setPlayerName, useGame } from '../lib/game';
 import { isHidden, isRevealed, sessionId } from '../lib/spoilers';
 import { loadChampionship, loadStory } from '../lib/data';
-import { standings } from '../lib/championship';
+import { seasonPayout, standings } from '../lib/championship';
+import { seasonOutcome } from '../lib/seasonPicks';
+import { spoilerSafe } from '../lib/spoilerSafe';
 import { routeHref, useAsync } from '../hooks';
 import type { SeasonStory } from '../lib/story';
 import { colors } from '../theme';
@@ -300,10 +302,11 @@ export function Championship({ season }: { season: SeasonStory }) {
   useGame(); // re-render when the nickname changes
   const { data, loading } = useAsync(() => loadChampionship(season.year), `championship-${season.year}`);
   if (loading) return null;
-  if (!data?.weekends.length) return <League season={season} />;
+  if (!data?.weekends.length && !data?.season) return <League season={season} />;
   const hidden = (round: number, code: string) =>
     isHidden(season.year, round, code, season.events.find((e) => e.round === round)?.sessions.find((s) => s.code === code)?.dateEnd);
-  const rows = standings(data, (round, code) => !hidden(round, code));
+  const safe = spoilerSafe(season, isHidden).season;
+  const rows = standings(data, (round, code) => !hidden(round, code), seasonPayout(data, seasonOutcome(safe, data.season?.pastWinners ?? [])));
   const held = data.weekends.some((w) => w.sessions.some((s) => hidden(w.round, s.code)));
   const names = rows.map((r) => r.player);
   return (

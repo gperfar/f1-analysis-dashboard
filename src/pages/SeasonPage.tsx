@@ -1,4 +1,5 @@
-import { arePicksOpen } from '../lib/championship';
+import { arePicksOpen, areSeasonPicksOpen } from '../lib/championship';
+import { spoilerSafe } from '../lib/spoilerSafe';
 import { wrappedFinale } from '../lib/wrapped';
 import { routeHref } from '../hooks';
 import { Box, Card, CardActionArea, Chip, Container, Paper, Stack, ToggleButton, ToggleButtonGroup, Typography } from '@mui/material';
@@ -30,41 +31,6 @@ export default function SeasonPage({ year }: { year: number }) {
       {season.data && <SeasonContent season={season.data} />}
     </Container>
   );
-}
-
-/**
- * The season with hidden sessions (No Spoilers) taken out: their podium, pole
- * or sprint winner removed, and the standings cut off just before the first
- * hidden scoring session.
- */
-function spoilerSafe(season: SeasonStory, isHidden: (year: number, round: number, code: string, end: string) => boolean) {
-  const hiddenRounds = new Set<number>();
-  const hiddenNames: string[] = [];
-  const end = (round: number, code: string) => season.events.find((e) => e.round === round)?.sessions.find((x) => x.code === code)?.dateEnd ?? '';
-  const events = season.events.map((e) => {
-    const copy = { ...e };
-    for (const x of e.sessions) {
-      if (!isHidden(season.year, e.round, x.code, x.dateEnd)) continue;
-      if (x.code === 'R') {
-        copy.podium = [];
-        hiddenRounds.add(e.round);
-      }
-      if (x.code === 'Q') copy.pole = null;
-      if (x.code === 'S') copy.sprintWinner = null;
-      hiddenNames.push(`${e.name.replace(' Grand Prix', ' GP')} ${x.name.toLowerCase()}`);
-    }
-    return copy;
-  });
-  const cutAt = season.standings.labels.findIndex((l) => isHidden(season.year, l.round, l.code, end(l.round, l.code)));
-  const cut = <T,>(xs: T[]) => (cutAt < 0 ? xs : xs.slice(0, cutAt));
-  const standings = {
-    labels: cut(season.standings.labels),
-    drivers: season.standings.drivers.map((r) => ({ ...r, points: cut(r.points) })),
-    teams: season.standings.teams.map((r) => ({ ...r, points: cut(r.points) })),
-  };
-  const first = cutAt >= 0 ? season.standings.labels[cutAt] : null;
-  const firstHiddenScoring = first ? `the ${first.event.replace(' Grand Prix', ' GP')} ${first.code === 'S' ? 'sprint' : 'race'}` : '';
-  return { season: { ...season, events, standings }, hiddenRounds, hiddenNames, standingsCut: cutAt >= 0, firstHiddenScoring };
 }
 
 function SeasonContent({ season: full }: { season: SeasonStory }) {
@@ -229,6 +195,20 @@ function Hub({ season, hiddenRounds }: { season: SeasonStory; hiddenRounds: Set<
           </Card>
         )}
       </Box>
+
+      {areSeasonPicksOpen(season, now) && (
+        <Card sx={{ mt: 1.5, border: `1px solid ${colors.accent}` }}>
+          <CardActionArea href={`#/${season.year}/season-picks`} sx={{ p: 2, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 2 }}>
+            <Box>
+              <Typography variant="overline" sx={{ color: colors.accent }}>
+                🔮 Season picks are open
+              </Typography>
+              <Typography sx={{ fontWeight: 700 }}>Call the champions before the first race.</Typography>
+            </Box>
+            <Typography sx={{ fontWeight: 800, whiteSpace: 'nowrap' }}>Make your picks →</Typography>
+          </CardActionArea>
+        </Card>
+      )}
 
       {picksOpen && (
         <Card sx={{ mt: 1.5, border: `1px solid ${colors.accent}` }}>
