@@ -219,7 +219,7 @@ export async function runGameEmails({ out, request = '', now = Date.now(), post,
     const mail = def.build(season, now);
     if (mode === 'preview') {
       const ok = await deliver(ownerPreview(id, mail, friends.length), box.to, box);
-      if (ok) await markSent(out, `game-preview/${id}`);
+      if (ok && !asked) await markSent(out, `game-preview/${id}`); // one asked for by hand doesn't replace the scheduled one
       report.push(ok ? `Preview of ${id} sent to the owner.` : `The preview of ${id} couldn't be sent.`);
     } else {
       const ok = await deliver(mail, friends, box);
