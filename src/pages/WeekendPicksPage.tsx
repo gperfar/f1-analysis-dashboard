@@ -11,7 +11,7 @@ import type { DriverRef, SeasonEvent } from '../lib/story';
 import { byLastName } from '../lib/story';
 import { loadSeason, loadStory } from '../lib/data';
 import { routeHref, useAsync } from '../hooks';
-import { picksCloseAt } from '../lib/championship';
+import { picksCloseAt, picksOpenAt } from '../lib/championship';
 import { callsForSession, markSent, Picks, picksInbox, picksEmail, savePicks, sentWeekends, setPicksInbox, setPlayerName, useGame, WEEKEND_CODES } from '../lib/game';
 import { sessionId } from '../lib/spoilers';
 import { ErrorBox, Loading } from '../components/ui';
@@ -117,6 +117,8 @@ function Picker({ year, event, drivers }: { year: number; event: SeasonEvent; dr
     markSent(weekend);
   };
 
+  const openAt = picksOpenAt(event);
+  const early = openAt != null && now < openAt;
   const closes = closeAt ? new Date(closeAt).toLocaleString(undefined, { weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' }) : '';
 
   return (
@@ -128,7 +130,7 @@ function Picker({ year, event, drivers }: { year: number; event: SeasonEvent; dr
         {event.name}
       </Typography>
       <Typography sx={{ color: colors.muted, mb: 3 }}>
-        {closed ? 'Picks are closed: qualifying has started.' : `Pick before anything happens. Picks close when qualifying starts: ${closes}${countdown(closeAt! - now)}.`}
+        {early ? `Not open yet: you can make these picks from ${new Date(openAt!).toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' })}, when the drivers are confirmed.` : closed ? 'Picks are closed: qualifying has started.' : `Pick before anything happens. Picks close when qualifying starts: ${closes}${countdown(closeAt! - now)}.`}
       </Typography>
 
       {sent && (
@@ -138,7 +140,7 @@ function Picker({ year, event, drivers }: { year: number; event: SeasonEvent; dr
         </Alert>
       )}
 
-      {codes.map((c) => (
+      {!early && codes.map((c) => (
         <Paper key={c} variant="outlined" sx={{ p: 2, mb: 2, bgcolor: 'rgba(255,255,255,0.02)' }}>
           <Typography variant="h6" sx={{ mb: 0.25 }}>
             {LABEL[c].title}
@@ -154,7 +156,7 @@ function Picker({ year, event, drivers }: { year: number; event: SeasonEvent; dr
         </Paper>
       ))}
 
-      {!closed && (
+      {!closed && !early && (
         <Paper variant="outlined" sx={{ p: 2 }}>
           <Typography variant="h6" sx={{ mb: 1.5 }}>
             Lock them in

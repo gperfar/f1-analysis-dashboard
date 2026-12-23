@@ -18,7 +18,7 @@ import { FIRST_YEAR } from '../lib/f1data';
 import { navigate, Route, routeHref, useAsync } from '../hooks';
 import { useSpoilers } from '../lib/spoilers';
 import { colors } from '../theme';
-import { picksCloseAt } from '../lib/championship';
+import { arePicksOpen } from '../lib/championship';
 import { wrappedFinale } from '../lib/wrapped';
 
 const SHORT: Record<string, string> = { FP1: 'FP1', FP2: 'FP2', FP3: 'FP3', SQ: 'Sprint quali', S: 'Sprint', Q: 'Quali', R: 'Race' };
@@ -193,7 +193,7 @@ export function SessionChips({ year, round, code }: { year: number; round: numbe
       {wrappedFinale(season.data?.events ?? [], now)?.round === round && (
         <Chip label="🎁 Wrapped" component="a" href={routeHref({ page: 'wrapped', year })} clickable variant="outlined" sx={{ fontWeight: 600, borderColor: colors.accent }} />
       )}
-      {(picksCloseAt(event) ?? 0) > now && (
+      {arePicksOpen(event, now) && (
         <Chip
           label="🎯 Weekend picks"
           component="a"

@@ -16,7 +16,7 @@
  * adds a request.
  */
 
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { appendFile, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { setResponseStore } from '../src/lib/openf1';
 import { clearSessionCache, FIRST_YEAR } from '../src/lib/f1data';
@@ -28,6 +28,7 @@ import { collectPress, SessionRef } from './press';
 import { aiAllowed, loadRequests } from './ai-requests';
 import { writeWrapped } from './wrapped';
 import { sendWrappedEmail } from './wrapped-email';
+import { runGameEmails } from './game-email';
 import { updateChampionship } from './picks-inbox';
 import { EMAIL_CODES, EMAIL_WINDOW_MS, emailConfigured, sendSessionEmails } from './email';
 import type { EventRef } from '../src/lib/videos';
@@ -43,7 +44,9 @@ const YEARS = (args.get('years') ?? '')
   .split(',')
   .filter(Boolean)
   .map(Number);
-if (!YEARS.length) for (let y = currentYear; y >= FIRST_YEAR; y--) YEARS.push(y);
+// in December, next season's calendar too, so it's there when the January emails link to it
+const newestYear = currentYear + (new Date().getUTCMonth() === 11 ? 1 : 0);
+if (!YEARS.length) for (let y = newestYear; y >= FIRST_YEAR; y--) YEARS.push(y);
 
 // A session is first built this long after it ends (OpenF1 has it all by then), which
 // sends its email; it's rebuilt once after FINAL_AFTER_MS to pick up late penalties.
@@ -245,6 +248,18 @@ async function main() {
     } catch (e) {
       console.warn(`✗ emails: ${(e as Error).message}`);
     }
+  }
+
+  // Emails to the friends in the championship: previews for the owner when due, sent on once approved
+  if (emailConfigured()) {
+    let report: string[];
+    try {
+      report = await runGameEmails({ out: OUT, request: process.env.GAME_EMAIL });
+    } catch {
+      report = ['The game email failed.']; // no details: they can name an address, and logs are public
+    }
+    for (const line of report) console.log(`• game email: ${line}`);
+    if (report.length && process.env.GITHUB_OUTPUT) await appendFile(process.env.GITHUB_OUTPUT, `game_result=${report.join(' ')}\n`);
   }
 
   console.log(`Done in ${Math.round((Date.now() - started) / 1000)}s: ${built} built, ${skipped} up to date, ${failed} failed, ${todo.length - built - skipped - failed} left for later.`);

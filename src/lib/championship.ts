@@ -42,6 +42,19 @@ export function picksCloseAt(e: SeasonEvent): number | null {
   return first ? Date.parse(first.dateStart) : null;
 }
 
+/** Picks open two weeks before they close: any earlier and the entry list would be last season's. */
+const PICKS_OPEN_MS = 14 * 24 * 3600_000;
+export function picksOpenAt(e: SeasonEvent): number | null {
+  const close = picksCloseAt(e);
+  return close == null ? null : close - PICKS_OPEN_MS;
+}
+
+/** Whether a weekend's picks can be made right now. */
+export function arePicksOpen(e: SeasonEvent, now = Date.now()): boolean {
+  const close = picksCloseAt(e);
+  return close != null && now < close && now >= close - PICKS_OPEN_MS;
+}
+
 /** A nickname that's safe to publish: short, one line, and never an email address. */
 export function cleanName(raw: string): string {
   // eslint-disable-next-line no-control-regex

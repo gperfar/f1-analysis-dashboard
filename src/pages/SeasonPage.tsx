@@ -1,4 +1,4 @@
-import { picksCloseAt } from '../lib/championship';
+import { arePicksOpen } from '../lib/championship';
 import { wrappedFinale } from '../lib/wrapped';
 import { routeHref } from '../hooks';
 import { Box, Card, CardActionArea, Chip, Container, Paper, Stack, ToggleButton, ToggleButtonGroup, Typography } from '@mui/material';
@@ -84,7 +84,9 @@ function SeasonContent({ season: full }: { season: SeasonStory }) {
   return (
     <>
       <Typography sx={{ color: colors.muted, fontSize: 18, maxWidth: 820 }}>
-        {run.length} of {season.events.length} races run.
+        {run.length || !season.events[0]?.sessions.some((s) => Date.parse(s.dateStart) > now)
+          ? `${run.length} of ${season.events.length} races run.`
+          : `${season.events.length} weekends, starting with the ${season.events[0].name}.`}
         {leader && second && ` ${drivers.get(leader.driver)?.name} leads the championship on ${last(leader.points)} points, ${last(leader.points) - last(second.points)} ahead of ${drivers.get(second.driver)?.name}.`}
         {topWinner && ` ${drivers.get(topWinner[0])?.name} has won the most races (${topWinner[1]}).`}
       </Typography>
@@ -110,7 +112,7 @@ function SeasonContent({ season: full }: { season: SeasonStory }) {
         </Chapter>
       )}
 
-      <Chapter id="calendar" title="Calendar" takeaway="Pick a weekend to read its story.">
+      <Chapter id="calendar" title="Calendar" takeaway={run.length ? 'Pick a weekend to read its story.' : "Each weekend's story appears here once it's run."}>
         <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr', md: 'repeat(4, 1fr)' }, gap: 1.5 }}>
           {season.events.map((e) => {
             const started = e.sessions.some((s) => Date.parse(s.dateStart) < now);
@@ -164,7 +166,7 @@ function Hub({ season, hiddenRounds }: { season: SeasonStory; hiddenRounds: Set<
   const now = Date.now();
   const latest = [...season.events].reverse().find((e) => e.sessions.some((s) => Date.parse(s.dateEnd) < now));
   const next = season.events.find((e) => !e.sessions.some((s) => Date.parse(s.dateEnd) < now));
-  const picksOpen = season.events.find((e) => (picksCloseAt(e) ?? 0) > now && e.sessions.length > 0);
+  const picksOpen = season.events.find((e) => arePicksOpen(e, now));
   const latestCode = latest && (latest.sessions.find((s) => s.code === 'R' && Date.parse(s.dateEnd) < now)?.code ?? [...latest.sessions].reverse().find((s) => Date.parse(s.dateEnd) < now)?.code);
   const driverRows = [...season.standings.drivers].map((r) => ({ ...r, total: lastPoints(r.points) })).sort((a, b) => b.total - a.total).slice(0, 10);
   const teamRows = [...season.standings.teams].map((r) => ({ ...r, total: lastPoints(r.points) })).sort((a, b) => b.total - a.total);
