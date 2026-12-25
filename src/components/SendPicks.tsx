@@ -34,7 +34,7 @@ export default function SendPicks({ picked, sent, build, onSend }: { picked: boo
         Lock them in
       </Typography>
       <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} sx={{ mb: 1.5 }}>
-        <TextField size="small" label="Your name" value={nameDraft} onChange={(e) => setNameDraft(e.target.value.slice(0, 24))} sx={{ minWidth: 180 }} />
+        <TextField size="small" label="Your name" value={nameDraft} onChange={(e) => setNameDraft(e.target.value.slice(0, 24))} helperText="Your name in the table all season. Everyone can see it." sx={{ minWidth: 180 }} />
         {!picksInbox() && (
           <TextField
             size="small"

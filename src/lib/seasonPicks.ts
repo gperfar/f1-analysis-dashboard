@@ -65,8 +65,8 @@ export const FIELDS: { id: PickField; label: string; points: number }[] = [
   { id: 'poles', label: 'Most pole positions', points: 10 },
   { id: 'last', label: 'Team that finishes last', points: 10 },
 ];
-const NEARLY = 5; // 2nd or 3rd: in the top three, but in the wrong place
-const CALL_POINTS = 5;
+export const SEASON_NEARLY = 5; // 2nd or 3rd: in the top three, but in the wrong place
+export const SEASON_CALL_POINTS = 5;
 
 export const SEASON_CALLS: { id: string; question: string }[] = [
   { id: 'firstWin', question: 'Does anyone win their first ever Grand Prix?' },
@@ -75,7 +75,7 @@ export const SEASON_CALLS: { id: string; question: string }[] = [
   { id: 'teams4', question: 'Do four or more different teams win a Grand Prix?' },
   { id: 'teammates', question: "Do both of the champion's team's cars finish in the drivers' top three?" },
 ];
-export const SEASON_MAX = FIELDS.reduce((a, f) => a + f.points, 0) + SEASON_CALLS.length * CALL_POINTS;
+export const SEASON_MAX = FIELDS.reduce((a, f) => a + f.points, 0) + SEASON_CALLS.length * SEASON_CALL_POINTS;
 
 const KEY = 'f1:season-picks';
 /** This device's picks, if any were sent from here. */
@@ -180,13 +180,13 @@ export function scoreSeason(o: SeasonOutcome, picks: SeasonPicks): { total: numb
   const items: SeasonScoreItem[] = FIELDS.map((f) => {
     const pick = picks[f.id];
     const nearly = (f.id === 'second' || f.id === 'third') && pick != null && top3.includes(pick);
-    const points = pick == null ? 0 : o.fits[f.id].includes(pick) ? f.points : nearly ? NEARLY : 0;
+    const points = pick == null ? 0 : o.fits[f.id].includes(pick) ? f.points : nearly ? SEASON_NEARLY : 0;
     return { id: f.id, label: f.label, pick, points, max: f.points, known: o.fits[f.id].length > 0 };
   });
   for (const c of SEASON_CALLS) {
     const pick = picks.calls[c.id] ?? null;
     const truth = o.calls[c.id] ?? null;
-    items.push({ id: c.id, label: c.question, pick: pick == null ? null : pick ? 'Yes' : 'No', points: pick != null && pick === truth ? CALL_POINTS : 0, max: CALL_POINTS, known: truth != null });
+    items.push({ id: c.id, label: c.question, pick: pick == null ? null : pick ? 'Yes' : 'No', points: pick != null && pick === truth ? SEASON_CALL_POINTS : 0, max: SEASON_CALL_POINTS, known: truth != null });
   }
   return { total: items.reduce((a, i) => a + i.points, 0), max: SEASON_MAX, items };
 }

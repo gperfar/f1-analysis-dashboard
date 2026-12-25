@@ -109,7 +109,8 @@ export function useGame() {
 const SESSION_WORDS: Record<string, string> = { R: 'the race', S: 'the sprint', Q: 'qualifying', SQ: 'sprint qualifying' };
 /** The first season with rotating questions. */
 export const ROTATION_FROM = 2027;
-const DRAW = { race: 3, qualifying: 2 };
+/** How many questions each session asks. */
+export const QUESTIONS = { race: 3, qualifying: 2 };
 
 interface CallDef {
   id: string;
@@ -182,7 +183,7 @@ function drawFor(year: number, round: number, code: string): CallDef[] {
     [pool[i], pool[j]] = [pool[j], pool[i]];
   }
   // keep the pool's order on screen
-  return pool.slice(0, DRAW[kind]).sort((a, b) => POOL.indexOf(a) - POOL.indexOf(b));
+  return pool.slice(0, QUESTIONS[kind]).sort((a, b) => POOL.indexOf(a) - POOL.indexOf(b));
 }
 
 /** The calls for a session, before anything has happened. */

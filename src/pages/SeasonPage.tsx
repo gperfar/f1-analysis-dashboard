@@ -11,6 +11,7 @@ import type { SeasonStory } from '../lib/story';
 import { focusOpacity, useAsync, useFocus } from '../hooks';
 import { colors } from '../theme';
 import { useSpoilers } from '../lib/spoilers';
+import { HowItWorksLink } from './HowItWorksPage';
 import { Championship } from '../components/Predictions';
 
 export default function SeasonPage({ year }: { year: number }) {
@@ -225,6 +226,10 @@ function Hub({ season, hiddenRounds }: { season: SeasonStory; hiddenRounds: Set<
           </CardActionArea>
         </Card>
       )}
+
+      <Box sx={{ mt: 1.5 }}>
+        <HowItWorksLink year={season.year} />
+      </Box>
 
       {driverRows.length > 0 && (
         <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: '3fr 2fr' }, gap: 1.5, mt: 1.5 }}>

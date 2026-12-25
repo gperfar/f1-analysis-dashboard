@@ -49,9 +49,16 @@ function League({ season, data, player }: { season: SeasonStory; data: Champions
   const history = data ? standingsHistory(data, (round, code) => !hidden(round, code), payout) : [];
 
   const back = (
-    <Button href={routeHref({ page: 'season', year: season.year })} size="small" sx={{ mb: 1, ml: -1 }}>
-      ← {season.year} season
-    </Button>
+    <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 1 }}>
+      <Button href={routeHref({ page: 'season', year: season.year })} size="small" sx={{ ml: -1 }}>
+        ← {season.year} season
+      </Button>
+      {GRIDS[season.year] && (
+        <Button href={routeHref({ page: 'how-it-works', year: season.year })} size="small">
+          How it works
+        </Button>
+      )}
+    </Stack>
   );
   if (!history.length && data?.season) {
     // season picks are in, but no weekend has been scored (or revealed) yet

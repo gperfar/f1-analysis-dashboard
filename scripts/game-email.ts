@@ -63,6 +63,7 @@ export function welcomeEmail(season: SeasonStory, now: number): Mail {
   const subject = `🏁 ${y} is coming: you're on the grid`;
 
   const invited = host() ? `${host()} has invited you` : "You've been invited";
+  const next = `There's nothing to sign up for. We'll email you on ${new Date(SEASON_PICKS_OPEN).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', timeZone: 'UTC' })} when the season picks open, and you'll choose your nickname with your first picks.`;
   const how: [string, string, string][] = [
     ['🎯', 'Pick before each weekend', 'The top three in qualifying and the race, plus a few yes/no questions. It takes about two minutes.'],
     ['✉️', 'Send them by email', 'No app, no account. Change your mind as often as you like until the weekend’s first qualifying.'],
@@ -78,6 +79,7 @@ export function welcomeEmail(season: SeasonStory, now: number): Mail {
   ];
   const wrapped = `${SITE}/#/${y - 1}/wrapped`;
   const calendar = `${SITE}/#/${y}`;
+  const rules = `${SITE}/#/${y}/how-it-works`;
 
   const html = `<!doctype html>
 <html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="dark"><title>${esc(subject)}</title></head>
@@ -108,8 +110,9 @@ export function welcomeEmail(season: SeasonStory, now: number): Mail {
   </td></tr>
   <tr><td style="padding:0 28px 12px;">
     <div style="background:#1d1d24;border-radius:10px;padding:16px 18px;margin-bottom:18px;">
-      <div style="font-size:17px;font-weight:800;">🙋 Are you in?</div>
-      <div style="font-size:15px;line-height:1.55;color:#c9c9d1;margin-top:4px;">Just reply to this email with the nickname you want in the table. Everyone will see it next to your picks, so choose one you're happy with.</div>
+      <div style="font-size:17px;font-weight:800;">✅ You're already in</div>
+      <div style="font-size:15px;line-height:1.55;color:#c9c9d1;margin-top:4px;">${esc(next)}</div>
+      <div style="font-size:15px;margin-top:10px;"><a href="${esc(rules)}" style="color:#ff6b60;font-weight:800;text-decoration:none;">📖 How it works: rules, points and questions →</a></div>
     </div>
     <p style="font-size:15px;line-height:1.6;margin:0 0 14px;">Need to warm up first?</p>
     <a href="${esc(wrapped)}" style="display:inline-block;margin:0 8px 10px 0;padding:14px 22px;border-radius:8px;font-weight:800;font-size:16px;text-decoration:none;background:${ACCENT};color:#ffffff;">🎁 Relive ${y - 1} in two minutes</a>
@@ -134,7 +137,8 @@ export function welcomeEmail(season: SeasonStory, now: number): Mail {
     'Save the dates:',
     ...dates.map(([d, what]) => `- ${d}: ${plain(what)}`),
     '',
-    "Are you in? Reply with the nickname you want in the table. Everyone will see it next to your picks, so choose one you're happy with.",
+    `You're already in. ${next}`,
+    `How it works: ${rules}`,
     '',
     `Relive ${y - 1} (full of results): ${wrapped}`,
     `See the ${y} calendar: ${calendar}`,

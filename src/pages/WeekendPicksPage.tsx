@@ -10,6 +10,7 @@ import { Alert, Box, Button, Chip, Container, Paper, Stack, Typography } from '@
 import type { DriverRef, SeasonEvent } from '../lib/story';
 import { byLastName } from '../lib/story';
 import { loadSeason, loadStory } from '../lib/data';
+import { HowItWorksLink } from './HowItWorksPage';
 import { routeHref, useAsync } from '../hooks';
 import { picksCloseAt, picksOpenAt } from '../lib/championship';
 import { callsForSession, markSent, Picks, picksEmail, savePicks, sentWeekends, useGame, WEEKEND_CODES } from '../lib/game';
@@ -21,7 +22,7 @@ import { colors } from '../theme';
 
 const empty = (): Picks => ({ top: [null, null, null], calls: {}, at: '' });
 const LABEL: Record<string, { title: string; top: string; kind: 'qualifying' | 'race' }> = {
-  Q: { title: 'Qualifying', top: 'Top three on the grid', kind: 'qualifying' },
+  Q: { title: 'Qualifying', top: 'The top three in qualifying (grid penalties don\'t count)', kind: 'qualifying' },
   R: { title: 'Race', top: 'The podium', kind: 'race' },
 };
 
@@ -116,6 +117,10 @@ function Picker({ year, event, drivers }: { year: number; event: SeasonEvent; dr
       <Typography sx={{ color: colors.muted, mb: 3 }}>
         {early ? `Not open yet: you can make these picks from ${new Date(openAt!).toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' })}, when the drivers are confirmed.` : closed ? 'Picks are closed: qualifying has started.' : `Pick before anything happens. Picks close when qualifying starts: ${closes}${countdown(closeAt! - now)}.`}
       </Typography>
+
+      <Box sx={{ mt: -1.5, mb: 3 }}>
+        <HowItWorksLink year={year} />
+      </Box>
 
       {sent && (
         <Alert severity="success" sx={{ mb: 2 }}>

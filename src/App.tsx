@@ -14,6 +14,7 @@ import { importChallengeFromUrl, importInboxFromUrl } from './lib/game';
 import WeekendPicksPage from './pages/WeekendPicksPage';
 import WrappedPage from './pages/WrappedPage';
 import SeasonPicksPage from './pages/SeasonPicksPage';
+import HowItWorksPage from './pages/HowItWorksPage';
 import LeaguePage from './pages/LeaguePage';
 import WrappedBanner from './components/WrappedBanner';
 
@@ -43,6 +44,7 @@ export default function App() {
       {route.page === 'picks' && <WeekendPicksPage key={`${route.year}/${route.round}`} year={route.year} round={route.round} />}
       {route.page === 'wrapped' && <WrappedPage key={route.year} year={route.year} />}
       {route.page === 'season-picks' && <SeasonPicksPage key={route.year} year={route.year} />}
+      {route.page === 'how-it-works' && <HowItWorksPage key={route.year} year={route.year} />}
       {route.page === 'league' && <LeaguePage key={`${route.year}/${route.player ?? ''}`} year={route.year} player={route.player} />}
       {/* room for the phone bottom bar */}
       <Box sx={{ height: { xs: 72, md: 0 } }} />

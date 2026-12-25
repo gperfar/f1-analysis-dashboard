@@ -12,6 +12,7 @@ import { loadSeason } from '../lib/data';
 import { markSent, sentWeekends, useGame } from '../lib/game';
 import { DRIVER_FIELDS, emptySeasonPicks, FIELDS, GRIDS, mySeasonPicks, PickField, saveSeasonPicks, SEASON_CALLS, SEASON_MAX, SEASON_PICKS_OPEN, seasonPicksEmail, SeasonPicks } from '../lib/seasonPicks';
 import type { SeasonStory } from '../lib/story';
+import { HowItWorksLink } from './HowItWorksPage';
 import { routeHref, useAsync } from '../hooks';
 import { colors } from '../theme';
 
@@ -86,6 +87,10 @@ function Picker({ season }: { season: SeasonStory }) {
             ? "Season picks are closed. Everyone's are on the championship page, and the points are paid when the last race is run."
             : `Who wins it all, called before anyone has raced. Up to ${SEASON_MAX} points, paid when the last race is run. Picks close when the first qualifying starts${closeAt ? `: ${when(closeAt, true)}` : ''}.`}
       </Typography>
+
+      <Box sx={{ mt: -1.5, mb: 3 }}>
+        <HowItWorksLink year={year} />
+      </Box>
 
       {sent && !early && (
         <Alert severity="success" sx={{ mb: 2 }}>
