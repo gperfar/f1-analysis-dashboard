@@ -13,8 +13,8 @@ import { colors } from '../theme';
 
 const WORDS = {
   title: 'Choose your nickname',
-  send: 'Ask to join with Gmail 📧',
-  again: 'Send it again with Gmail 📧',
+  send: 'Sign up with Gmail 📧',
+  again: 'Sign up with Gmail 📧',
   note: "Opens an email that's already written: just press Send. Use the address you'll send your picks from, because that's how the game knows it's you.",
 };
 
@@ -42,7 +42,7 @@ export default function JoinPage() {
         <>
           {sent && (
             <Alert severity="success" sx={{ mb: 2 }}>
-              Almost there. Once you've pressed Send, whoever runs the championship adds you, and you'll get a welcome email. It can take a day or so.
+              Almost there. Once you've pressed Send in your email, whoever runs the championship adds you, and you'll get a welcome email. It can take a day or so. Didn't send it? Just sign up again below.
             </Alert>
           )}
           <SendPicks picked sent={sent} build={joinEmail} onSend={markJoinSent} words={WORDS} />

@@ -31,10 +31,11 @@ const PICKS: Words = {
 export default function SendPicks({ picked, sent, build, onSend, words = PICKS }: { picked: boolean; sent: boolean; build: (inbox: string, player: string) => Mail; onSend: () => void; words?: Words }) {
   const { name } = useGame();
   const [nameDraft, setNameDraft] = useState(name);
-  const [inboxDraft, setInboxDraft] = useState(picksInbox());
+  const [inboxDraft, setInboxDraft] = useState('');
   const [copied, setCopied] = useState(false);
   const player = nameDraft.trim();
-  const inbox = inboxDraft.trim();
+  // the saved address always wins: a link to this page may have just replaced it
+  const inbox = picksInbox() || inboxDraft.trim();
   const inboxOk = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(inbox);
   const mail = picked && player && inboxOk ? build(inbox, player) : undefined;
   const lockIn = () => {

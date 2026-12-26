@@ -1,10 +1,10 @@
 /**
  * Passing the invite link on, for those who have it (it came with their own
  * invite or emails), and the way in for everyone else. On the owner's devices,
- * also a button that emails them the player list.
+ * also an admin part with a button that emails them the player list.
  */
 import { useState } from 'react';
-import { Button, Link, Paper, Stack, Typography } from '@mui/material';
+import { Box, Button, Link, Paper, Typography } from '@mui/material';
 import { inviteUrl, picksInbox } from '../lib/game';
 import { isOwner, playerListUrl } from '../lib/owner';
 import { routeHref } from '../hooks';
@@ -29,21 +29,25 @@ export default function InviteFriends() {
   return (
     <Paper sx={{ mt: 3, p: { xs: 2, md: 2.5 } }}>
       <Typography variant="h6">{inbox ? 'Invite a friend' : 'Want to play?'}</Typography>
-      <Typography sx={{ color: colors.muted, mb: inbox || isOwner() ? 1.5 : 0 }}>
+      <Typography sx={{ color: colors.muted, mb: inbox ? 1.5 : 0 }}>
         {inbox ? 'Anyone can join at any time, starting from zero. Send the link privately: it contains the address picks are sent to.' : <>Ask a friend who's playing for their <Link href={routeHref({ page: 'join' })} color="inherit">invite link</Link>.</>}
       </Typography>
-      <Stack direction={{ xs: 'column', sm: 'row' }} sx={{ gap: 1 }}>
-        {inbox && (
-          <Button variant="outlined" color="inherit" onClick={share} sx={{ textTransform: 'none', fontWeight: 700, borderColor: colors.border }}>
-            {copied ? 'Copied ✓ Paste it in your chat' : 'Share the invite link'}
+      {inbox && (
+        <Button variant="outlined" color="inherit" onClick={share} sx={{ textTransform: 'none', fontWeight: 700, borderColor: colors.border }}>
+          {copied ? 'Copied ✓ Paste it in your chat' : 'Share the invite link'}
+        </Button>
+      )}
+      {isOwner() && (
+        <Box sx={{ mt: 2.5, pt: 2, borderTop: `1px dashed ${colors.border}` }}>
+          <Typography sx={{ fontWeight: 700 }}>🔧 Admin</Typography>
+          <Typography variant="body2" sx={{ color: colors.muted, mb: 1.5 }}>
+            Your friends don't see this part. It shows only on devices where you turned on owner mode.
+          </Typography>
+          <Button variant="outlined" color="inherit" href={playerListUrl()} target="_blank" rel="noopener" sx={{ textTransform: 'none', fontWeight: 700, borderColor: colors.border }}>
+            I'm the admin: email me the player list
           </Button>
-        )}
-        {isOwner() && (
-          <Button color="inherit" href={playerListUrl()} target="_blank" rel="noopener" sx={{ textTransform: 'none', fontWeight: 700, color: colors.muted }}>
-            Email me the player list
-          </Button>
-        )}
-      </Stack>
+        </Box>
+      )}
     </Paper>
   );
 }
