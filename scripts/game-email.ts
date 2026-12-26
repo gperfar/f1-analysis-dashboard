@@ -51,6 +51,8 @@ interface GameEmail {
   from: string;
   until: string;
   build: (season: SeasonStory, now: number, to: Recipient) => Mail;
+  /** Whether a player needs it at all. Everyone does by default. */
+  needs?: (sent: Sent) => boolean;
   /** Something only the owner should know, for the preview. */
   note?: (players: { name: string; sent: Sent }[]) => string;
 }
@@ -307,6 +309,32 @@ export function seasonPicksOpenEmail(season: SeasonStory, now: number, { name, i
   return { subject, html, text };
 }
 
+interface PickTask {
+  title: string;
+  about: string;
+  /** When it was sent, if it was. */
+  at?: number;
+  make: string;
+  href: string;
+}
+/** The two things to send before the first weekend. */
+function pickTasks(season: SeasonStory, inbox: string, sent: Sent): PickTask[] {
+  const first = season.events[0];
+  const short = first.name.replace(' Grand Prix', '');
+  const link = (path: string) => withInbox(`${SITE}/#/${season.year}${path}`, inbox);
+  return [
+    { title: '🔮 Season picks', about: `Who wins it all. Up to ${SEASON_MAX} points, and your only chance to make them.`, at: sent.season, make: 'Make your season picks', href: link('/season-picks') },
+    { title: `🎯 ${short} picks`, about: 'The first race weekend: qualifying, the race and a few questions.', at: sent.weekend, make: `Make your ${short} picks`, href: link(`/${first.round}/picks`) },
+  ];
+}
+const sentOn = (t: number) => new Date(t).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', timeZone: 'UTC' });
+const taskBox = (t: PickTask) => `<div style="background:#1d1d24;border-radius:10px;padding:16px 18px 8px;margin-bottom:12px;">
+      <div style="font-size:17px;font-weight:800;">${esc(t.title)}</div>
+      <div style="font-size:14px;font-weight:800;margin-top:4px;color:${t.at == null ? '#ffd12e' : '#5fd38a'};">${t.at == null ? 'Not sent yet' : `✓ Sent on ${sentOn(t.at)}`}</div>
+      <div style="font-size:15px;line-height:1.55;color:#c9c9d1;margin:4px 0 12px;">${esc(t.about)}</div>
+      ${button({ label: t.at == null ? t.make : 'Change them', href: t.href }, t.at == null)}
+    </div>`;
+
 /** After testing: what each player has sent and what's missing, and how to read what testing showed. No lap times or results. */
 export function afterTestingEmail(season: SeasonStory, now: number, { name, inbox, sent = {}, field }: Recipient): Mail {
   const y = season.year;
@@ -321,10 +349,7 @@ export function afterTestingEmail(season: SeasonStory, now: number, { name, inbo
   const closeTime = `${new Date(closes).toISOString().slice(11, 16)} UTC`;
   const link = (path: string) => withInbox(`${SITE}/#/${y}${path}`, inbox);
   const rules = link('/how-it-works');
-  const tasks = [
-    { title: '🔮 Season picks', about: `Who wins it all. Up to ${SEASON_MAX} points, and your only chance to make them.`, at: sent.season, make: 'Make your season picks', href: link('/season-picks') },
-    { title: `🎯 ${short} picks`, about: `The first race weekend: qualifying, the race and a few questions.`, at: sent.weekend, make: `Make your ${short} picks`, href: link(`/${first.round}/picks`) },
-  ];
+  const tasks = pickTasks(season, inbox, sent);
   const missing = tasks.filter((t) => t.at == null);
 
   const [subject, status] = !missing.length
@@ -341,21 +366,11 @@ export function afterTestingEmail(season: SeasonStory, now: number, { name, inbo
     ['🔧', 'Count the laps', "A car that kept running is a good sign. One that lived in the garage has problems to fix, and not much time."],
   ];
   const resend = 'New picks replace the old ones completely, so fill in every answer again if the page comes up empty.';
-  const when = (t: number) => new Date(t).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', timeZone: 'UTC' });
   const showField = field && field.of > 1 && field.sent > 0;
 
   const rows = `  <tr><td style="padding:24px 28px 4px;">
     <p style="font-size:18px;line-height:1.6;margin:0 0 18px;">${esc(intro)}</p>
-    ${tasks
-      .map(
-        (t) => `<div style="background:#1d1d24;border-radius:10px;padding:16px 18px 8px;margin-bottom:12px;">
-      <div style="font-size:17px;font-weight:800;">${esc(t.title)}</div>
-      <div style="font-size:14px;font-weight:800;margin-top:4px;color:${t.at == null ? '#ffd12e' : '#5fd38a'};">${t.at == null ? 'Not sent yet' : `✓ Sent on ${when(t.at)}`}</div>
-      <div style="font-size:15px;line-height:1.55;color:#c9c9d1;margin:4px 0 12px;">${esc(t.about)}</div>
-      ${button({ label: t.at == null ? t.make : 'Change them', href: t.href }, t.at == null)}
-    </div>`
-      )
-      .join('\n    ')}
+    ${tasks.map(taskBox).join('\n    ')}
     <p style="font-size:14px;line-height:1.6;color:#9a9aa6;margin:4px 0 20px;">Both close on <b style="color:#f2f2f5;">${closeDay}</b> at ${closeTime}.${missing.length < tasks.length ? ` ${resend}` : ''}</p>
   </td></tr>
   <tr><td style="padding:0 28px 6px;">
@@ -376,7 +391,7 @@ export function afterTestingEmail(season: SeasonStory, now: number, { name, inbo
   const text = [
     intro,
     '',
-    ...tasks.flatMap((t) => [`${t.title}: ${t.at == null ? 'not sent yet' : `sent on ${when(t.at)}`}. ${t.about}`, `${t.at == null ? t.make : 'Change them'}: ${t.href}`, '']),
+    ...tasks.flatMap((t) => [`${t.title}: ${t.at == null ? 'not sent yet' : `sent on ${sentOn(t.at)}`}. ${t.about}`, `${t.at == null ? t.make : 'Change them'}: ${t.href}`, '']),
     `Both close on ${closeDay} at ${closeTime}.${missing.length < tasks.length ? ` ${resend}` : ''}`,
     ...(showField ? [`${field.sent} of ${field.of} players have sent their season picks.`] : []),
     '',
@@ -384,6 +399,63 @@ export function afterTestingEmail(season: SeasonStory, now: number, { name, inbo
     ...tips.map(([, title, body]) => `- ${title}: ${body}`),
     '',
     `How it works: ${rules}`,
+    '',
+    footerText(),
+  ].join('\n');
+  return { subject, html, text };
+}
+
+/** Two days before picks close, only for players with something still to send. */
+export function lastCallEmail(season: SeasonStory, now: number, { name, inbox, sent = {}, field }: Recipient): Mail {
+  const y = season.year;
+  const short = season.events[0].name.replace(' Grand Prix', '');
+  const closes = seasonPicksCloseAt(season)!;
+  const closeTime = `${new Date(closes).toISOString().slice(11, 16)} UTC`;
+  const weekday = new Date(closes).toLocaleDateString('en-GB', { weekday: 'long', timeZone: 'UTC' });
+  const left = Math.floor(closes / DAY) - Math.floor(now / DAY); // calendar days
+  const when = left <= 0 ? 'today' : left === 1 ? 'tomorrow' : `on ${weekday}`;
+  const tasks = pickTasks(season, inbox, sent);
+  const missing = tasks.filter((t) => t.at == null);
+  const done = tasks.filter((t) => t.at != null);
+  const noSeason = sent.season == null;
+
+  const subject = `🚨 Last call: ${noSeason ? 'season' : short} picks close ${when}`;
+  const status = !noSeason
+    ? `Your season picks are safely in, but your ${short} picks aren't. Skip them and you start the year watching the others score.`
+    : sent.weekend != null
+      ? `Your ${short} picks are safely in, but your season picks aren't. That's ${SEASON_MAX} points you can't win back later.`
+      : `Picks close ${when} at ${closeTime} and yours aren't in. Season picks can't be made later, and that's ${SEASON_MAX} points gone.`;
+  const intro = `${name}, this is it. ${status}`;
+  const tip = "No idea? Guess. A wrong answer costs nothing, and a blank never scores.";
+  const deadline = `Picks close ${when} at ${closeTime}. The picks page shows it in your own time.`;
+  const safe = done.map((t) => `✓ ${t.title.replace(/^\S+ /, '')} sent on ${sentOn(t.at!)}`);
+  const showField = field && field.of > 1 && field.sent > 0;
+
+  const rows = `  <tr><td style="padding:24px 28px 14px;">
+    <p style="font-size:18px;line-height:1.6;margin:0 0 18px;">${esc(intro)}</p>
+    ${missing.map(taskBox).join('\n    ')}
+    ${safe.map((l) => `<p style="font-size:15px;font-weight:800;color:#5fd38a;margin:4px 0 12px;">${esc(l)}</p>`).join('')}
+    <p style="font-size:15px;line-height:1.6;color:#c9c9d1;margin:4px 0 12px;">🎲 ${esc(tip)}</p>
+    <p style="font-size:14px;line-height:1.6;color:#9a9aa6;margin:0;">${esc(deadline)}</p>
+  </td></tr>`;
+  const html = page({
+    subject,
+    preheader: status,
+    small: 'last',
+    big: 'call.',
+    stats: [[left <= 0 ? 'Today' : left, left <= 0 ? 'is the last day' : left === 1 ? 'day left' : 'days left'], ...(noSeason ? [[SEASON_MAX, 'points at stake'] as [number, string]] : []), ...(showField ? [[`${field.sent}/${field.of}`, 'season picks in'] as [string, string]] : [])],
+    rows,
+  });
+  const text = [
+    intro,
+    '',
+    ...missing.flatMap((t) => [`${t.title}: not sent yet. ${t.about}`, `${t.make}: ${t.href}`, '']),
+    ...safe,
+    tip,
+    deadline,
+    ...(showField ? [`${field.sent} of ${field.of} players have sent their season picks.`] : []),
+    '',
+    `How it works: ${withInbox(`${SITE}/#/${y}/how-it-works`, inbox)}`,
     '',
     footerText(),
   ].join('\n');
@@ -419,6 +491,19 @@ export const GAME_EMAILS: Record<string, GameEmail> = {
       const missing = players.filter((p) => p.sent.season == null).map((p) => p.name);
       const done = players.length - missing.length;
       return `${!missing.length ? 'Everyone has sent their season picks.' : `${done} of ${players.length} ${players.length === 1 ? 'player has' : 'players have'} sent season picks. Still missing: ${missing.join(', ')}.`} Each email shows what that player has sent. This one is for someone who hasn't sent anything.`;
+    },
+  },
+  // from midnight, because the scheduled runs can be hours apart
+  'last-call/2027': {
+    previewAt: '2027-03-10T00:00:00Z',
+    from: '2027-03-10T00:00:00Z',
+    until: '2027-03-12T15:00:00Z',
+    build: lastCallEmail,
+    needs: (sent) => sent.season == null || sent.weekend == null,
+    note: (players) => {
+      const names = (what: keyof Sent) => players.filter((p) => p.sent[what] == null).map((p) => p.name).join(', ');
+      const [season, weekend] = [names('season'), names('weekend')];
+      return [season && `Season picks missing: ${season}.`, weekend && `First weekend missing: ${weekend}.`, "Anyone who has sent both won't get this. Each email asks only for what's missing. This one is for someone who hasn't sent anything."].filter(Boolean).join(' ');
     },
   },
 };
@@ -458,7 +543,7 @@ export function ownerPreview(id: string, mail: Mail, friends: number, now: numbe
   const status = early
     ? `This is how it will look on ${day(GAME_EMAILS[id].from)}. You'll get it again that day, with a button to send it.`
     : friends
-      ? `It goes to ${friends === 1 ? 'the 1 player' : `all ${friends} players`} as soon as you approve it, each with their own nickname.`
+      ? `It goes to ${friends === 1 ? '1 player' : `${friends} players`} as soon as you approve it, each with their own nickname.`
       : "Nobody has joined yet, so there's no one to send it to.";
   const bar = `<b>Preview, only for you.</b> ${status}${note ? `<br>${esc(note)}` : ''}${ready ? `<br>${barButton('✅ Send it to everyone', approve)}` : ''}`;
   return {
@@ -511,17 +596,22 @@ export async function runGameEmails({ out, request = '', now = Date.now(), post,
     const box = post ?? mailer();
     const sent = sentSoFar(received, season);
     const field = { sent: friends.filter((f) => sent.get(f.address)?.season != null).length, of: friends.length };
+    const needed = friends.filter((f) => def.needs?.(sent.get(f.address) ?? {}) ?? true);
+    if (friends.length && !needed.length) {
+      if (asked) report.push(`Nothing was sent: everyone has already done what ${id} asks for.`);
+      continue;
+    }
     if (mode === 'preview') {
       // seen before its day, it shows what that day's will say
       const mail = def.build(season, Math.max(now, Date.parse(def.from)), { name: host() || 'Martín', inbox: box.user, field });
-      const ok = await deliver(ownerPreview(id, mail, friends.length, now, def.note?.(friends.map((f) => ({ name: f.name, sent: sent.get(f.address) ?? {} })))), box.to, box);
+      const ok = await deliver(ownerPreview(id, mail, needed.length, now, def.note?.(friends.map((f) => ({ name: f.name, sent: sent.get(f.address) ?? {} })))), box.to, box);
       if (ok && !asked) await markSent(out, `game-preview/${id}`); // one asked for by hand doesn't replace the scheduled one
       report.push(ok ? `Preview of ${id} sent to the owner.` : `The preview of ${id} couldn't be sent.`);
     } else {
       let ok = 0;
-      for (const f of friends) ok += await deliver(def.build(season, now, { name: f.name, inbox: box.user, sent: sent.get(f.address), field }), [f.address], box);
+      for (const f of needed) ok += await deliver(def.build(season, now, { name: f.name, inbox: box.user, sent: sent.get(f.address), field }), [f.address], box);
       if (ok) await markSent(out, `game/${id}`);
-      report.push(`${id} sent to ${ok} of ${friends.length} players.`);
+      report.push(`${id} sent to ${ok} of ${needed.length} players${needed.length < friends.length ? ' (the rest had nothing left to do)' : ''}.`);
     }
   }
   if (asked && !report.length) report.push(`Nothing was sent: there's no email called ${asked[2]}.`);
