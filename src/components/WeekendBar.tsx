@@ -33,7 +33,7 @@ export function defaultSession(e: SeasonEvent, now = Date.now()): string | null 
 
 /** ‹ 2026 · R22 Qatar GP ▾ ›: the one place to choose a weekend. */
 export function WeekendPicker({ route }: { route: Route }) {
-  const year = route.page === 'latest' ? LAST_YEAR : route.year;
+  const year = !('year' in route) ? LAST_YEAR : route.year;
   const round = route.page === 'session' || route.page === 'picks' ? route.round : null;
   const season = useAsync(() => loadSeason(year), `season-${year}`);
   const events = season.data?.events ?? [];

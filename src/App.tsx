@@ -9,11 +9,11 @@ import SessionPage from './pages/SessionPage';
 import { latestSession } from './lib/data';
 import { navigate, useAsync, useRoute } from './hooks';
 import { theme } from './theme';
-import { setOwner } from './lib/owner';
 import { importChallengeFromUrl, importInboxFromUrl } from './lib/game';
 import WeekendPicksPage from './pages/WeekendPicksPage';
 import WrappedPage from './pages/WrappedPage';
 import SeasonPicksPage from './pages/SeasonPicksPage';
+import HomePage from './pages/HomePage';
 import HowItWorksPage from './pages/HowItWorksPage';
 import LeaguePage from './pages/LeaguePage';
 import WrappedBanner from './components/WrappedBanner';
@@ -36,6 +36,7 @@ export default function App() {
     <ThemeProvider theme={theme}>
       <CssBaseline />
       <TopBar route={route} />
+      {route.page === 'home' && <HomePage />}
       {route.page === 'latest' && <Latest />}
       {route.page === 'season' && <SeasonPage year={route.year} />}
       <Snackbar open={!!challenge} autoHideDuration={7000} onClose={() => setChallenge(null)} message={challenge} anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }} />
@@ -53,11 +54,8 @@ export default function App() {
   );
 }
 
-/** The home page is the most recent session's story. (#/owner turns on owner mode first.) */
+/** #/latest goes to the most recent session's story. */
 function Latest() {
-  useEffect(() => {
-    if (/^#\/?owner\/?$/.test(window.location.hash)) setOwner(true);
-  }, []);
   const latest = useAsync(latestSession, 'latest');
   useEffect(() => {
     if (latest.data) navigate({ page: 'session', ...latest.data }, true);

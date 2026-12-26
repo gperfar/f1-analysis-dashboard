@@ -11,7 +11,7 @@ const years = Array.from({ length: new Date().getUTCFullYear() - FIRST_YEAR + 1 
 
 /** Sticky bar: brand, the weekend picker, the season link and the No Spoilers eye. */
 export default function TopBar({ route }: { route: Route }) {
-  const year = route.page === 'latest' ? years[0] : route.year;
+  const year = !('year' in route) ? years[0] : route.year;
 
   return (
     <AppBar position="sticky" elevation={0} sx={{ position: { xs: 'static', md: 'sticky' }, bgcolor: 'rgba(13,13,16,0.85)', backdropFilter: 'blur(10px)', borderBottom: `1px solid ${colors.border}` }}>

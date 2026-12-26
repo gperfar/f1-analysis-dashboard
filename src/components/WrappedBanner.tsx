@@ -1,7 +1,7 @@
 /**
  * Off-season only (from the final race until the next season's first session):
- * a slim "the season is wrapped" strip on session pages, which is where the
- * home page lands. Dismissed per season on this device.
+ * a slim "the season is wrapped" strip on session pages, where links from
+ * emails land. Dismissed per season on this device.
  */
 import { useState } from 'react';
 import { Box, ButtonBase, Container, IconButton, Typography } from '@mui/material';

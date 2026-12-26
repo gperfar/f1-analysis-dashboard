@@ -3,7 +3,8 @@ import { subscribeProgress, Progress } from './lib/openf1';
 
 // -- routing ---------------------------------------------------------------------------
 // Hash routes work on GitHub Pages without server-side rewrites:
-//   #/                      -> latest session
+//   #/                      -> home page
+//   #/latest                -> the most recent session
 //   #/2026                  -> season page
 //   #/2026/20/R             -> session story
 //   #/2026/20/R/telemetry   -> one tab of it
@@ -15,6 +16,7 @@ import { subscribeProgress, Progress } from './lib/openf1';
 //   #/2025/league/Ana       -> one player's picks
 
 export type Route =
+  | { page: 'home' }
   | { page: 'latest' }
   | { page: 'season'; year: number }
   | { page: 'session'; year: number; round: number; code: string; tab?: string }
@@ -45,7 +47,7 @@ export function parseRoute(hash: string): Route {
     if (round && /^\d+$/.test(round)) return { page: 'session', year: +year, round: +round, code: (code ?? 'R').toUpperCase(), ...(tab ? { tab: tab.toLowerCase() } : {}) };
     return { page: 'season', year: +year };
   }
-  return { page: 'latest' };
+  return { page: year?.toLowerCase() === 'latest' ? 'latest' : 'home' };
 }
 
 export function routeHref(route: Route): string {
@@ -56,6 +58,7 @@ export function routeHref(route: Route): string {
   if (route.page === 'league') return `#/${route.year}/league${route.player ? `/${encodeURIComponent(route.player)}` : ''}`;
   if (route.page === 'picks') return `#/${route.year}/${route.round}/picks`;
   if (route.page === 'session') return `#/${route.year}/${route.round}/${route.code}${route.tab && route.tab !== 'story' ? `/${route.tab}` : ''}`;
+  if (route.page === 'latest') return '#/latest';
   return '#/';
 }
 
