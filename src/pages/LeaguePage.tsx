@@ -5,13 +5,14 @@
  * Sessions hidden by No Spoilers are left out everywhere on the page.
  */
 import { useEffect, useState } from 'react';
-import { Box, Button, Chip, Container, Link, Paper, Stack, ToggleButton, ToggleButtonGroup, Typography } from '@mui/material';
+import { Box, Button, ButtonBase, Chip, Container, Link, Paper, Stack, ToggleButton, ToggleButtonGroup, Typography } from '@mui/material';
+import PickRows from '../components/PickRows';
 import Plot from '../components/Plot';
 import { ErrorBox, Loading, Panel } from '../components/ui';
 import { loadChampionship, loadSeason } from '../lib/data';
 import { ChampionshipData, seasonPayout, standingsHistory, WeekendStanding } from '../lib/championship';
 import { isHidden, useSpoilers } from '../lib/spoilers';
-import { callsForSession, isLeagueMe, leaguePlayer, setLeaguePlayer, useGame } from '../lib/game';
+import { callsForSession, choicesForSession, isLeagueMe, leaguePlayer, setLeaguePlayer, useGame } from '../lib/game';
 import { DRIVER_FIELDS, GRIDS, SeasonOutcome, seasonOutcome, scoreSeason, SEASON_MAX, SeasonScoreItem } from '../lib/seasonPicks';
 import { spoilerSafe } from '../lib/spoilerSafe';
 import type { SeasonStory } from '../lib/story';
@@ -323,8 +324,8 @@ function Player({ player, season, data, outcome, history, hidden, colorOf, isMe 
       </Box>
     );
   }
-  const codeOf = new Map(season.drivers.map((d) => [d.number, d.code]));
-  const driver = (n: number | null) => (n == null ? '–' : codeOf.get(n) ?? `#${n}`);
+  const nameOf = new Map(season.drivers.map((d) => [d.number, d.name]));
+  const driver = (n: number) => (nameOf.has(n) ? `${nameOf.get(n)} #${n}` : `#${n}`);
 
   // how good they are at each part of the game, on the sessions shown
   let exact = 0;
@@ -344,6 +345,12 @@ function Player({ player, season, data, outcome, history, hidden, colorOf, isMe 
         if (e.picks.calls[c.id] == null) return;
         asked++;
         if (e.points![3 + i]) right++;
+      });
+      const yesNo = callsForSession(year, w.round, s.code, s.cars ?? 20).length;
+      choicesForSession(year, w.round, s.code).forEach((c, i) => {
+        if (e.picks.choices?.[c.id] == null) return;
+        asked++;
+        if (e.points![3 + yesNo + i]) right++;
       });
     }
   }
@@ -387,54 +394,11 @@ function Player({ player, season, data, outcome, history, hidden, colorOf, isMe 
       <SeasonPicksPanel player={player} data={data} outcome={outcome} year={year} />
 
       <Box sx={{ mt: 3 }}>
-        <Panel title="Picks by weekend" caption="Newest first. Exact place 10 points, right driver in the wrong place 5, each question 3.">
+        <Panel title="Picks by weekend" caption="Tap a weekend to open it. Right place 10 points, right driver in the wrong place 5, questions 3 to 10.">
           <Stack divider={<Box sx={{ borderTop: `1px solid ${colors.border}` }} />}>
-            {[...data.weekends].reverse().map((w) => {
-              const h = history.find((x) => x.round === w.round);
-              const total = h?.points.get(player);
-              const played = w.sessions.some((s) => s.entries.some((e) => e.player === player));
-              return (
-                <Box key={w.round} sx={{ py: 1.5 }}>
-                  <Stack direction="row" justifyContent="space-between" alignItems="baseline" spacing={1}>
-                    <Typography sx={{ fontWeight: 700 }}>
-                      <Box component="span" sx={{ color: colors.muted, mr: 1 }}>R{w.round}</Box>
-                      {shortName(w.event)}
-                      {h?.winners.includes(player) && ' 🏁'}
-                    </Typography>
-                    {total != null && <Typography sx={{ fontWeight: 800, whiteSpace: 'nowrap' }}>{total} pts</Typography>}
-                  </Stack>
-                  {!played && <Typography variant="body2" sx={{ color: colors.muted }}>No picks sent</Typography>}
-                  {w.sessions.map((s) => {
-                    const e = s.entries.find((x) => x.player === player);
-                    if (!e) return null;
-                    const isHeld = hidden(w.round, s.code);
-                    return (
-                      <Box key={s.code} sx={{ mt: 1 }}>
-                        <Typography variant="body2" sx={{ color: colors.muted, mb: 0.5 }}>
-                          <Link href={routeHref({ page: 'session', year, round: w.round, code: s.code })} color="inherit">{SESSION_NAMES[s.code] ?? s.code}</Link>
-                          {isHeld
-                            ? ' · hidden until you reveal it'
-                            : e.points
-                              ? ` · ${e.total} pts${s.top?.length ? ` · result ${s.top.map(driver).join(', ')}` : ''}`
-                              : ' · not scored yet'}
-                        </Typography>
-                        {!isHeld && (
-                          <Stack direction="row" sx={{ flexWrap: 'wrap', gap: 0.75 }}>
-                            {e.picks.top.map((d, i) => (
-                              <Pick key={i} label={`P${i + 1} ${driver(d)}`} points={d == null ? null : e.points?.[i] ?? null} max={10} />
-                            ))}
-                            {callsForSession(year, w.round, s.code, s.cars ?? 20).map((c, i) => {
-                              const a = e.picks.calls[c.id];
-                              return <Pick key={c.id} label={`${c.question} ${a == null ? 'No answer' : a ? 'Yes' : 'No'}`} points={a == null ? null : e.points?.[3 + i] ?? null} max={3} />;
-                            })}
-                          </Stack>
-                        )}
-                      </Box>
-                    );
-                  })}
-                </Box>
-              );
-            })}
+            {[...data.weekends].reverse().map((w, i) => (
+              <WeekendRows key={w.round} w={w} player={player} year={year} history={history.find((x) => x.round === w.round)} hidden={hidden} driver={driver} startOpen={i === 0} />
+            ))}
           </Stack>
         </Panel>
       </Box>
@@ -442,15 +406,63 @@ function Player({ player, season, data, outcome, history, hidden, colorOf, isMe 
   );
 }
 
-/** One pick and what it earned; grey when it was left blank or isn't scored yet. */
-function Pick({ label, points, max }: { label: string; points: number | null; max: number }) {
+interface WeekendRowsProps {
+  w: ChampionshipData['weekends'][number];
+  player: string;
+  year: number;
+  history?: WeekendStanding;
+  hidden: (round: number, code: string) => boolean;
+  driver: (n: number) => string;
+  startOpen: boolean;
+}
+
+/** One weekend of a player's picks: a line with the points, which opens to show every pick. */
+function WeekendRows({ w, player, year, history, hidden, driver, startOpen }: WeekendRowsProps) {
+  const [open, setOpen] = useState(startOpen);
+  const total = history?.points.get(player);
+  const mine = w.sessions.flatMap((s) => {
+    const entry = s.entries.find((x) => x.player === player);
+    return entry ? [{ s, entry }] : [];
+  });
   return (
-    <Chip
-      size="small"
-      variant="outlined"
-      label={`${points == null ? '' : points ? '✓ ' : '✗ '}${label}${points ? ` +${points}` : ''}`}
-      sx={{ height: 'auto', py: 0.25, color: points ? colors.text : colors.muted, bgcolor: points === max ? 'rgba(105,219,124,0.15)' : points ? 'rgba(245,197,24,0.12)' : 'transparent', '& .MuiChip-label': { whiteSpace: 'normal' } }}
-    />
+    <Box>
+      <ButtonBase onClick={() => setOpen(!open)} aria-expanded={open} disabled={!mine.length} sx={{ width: '100%', py: 1.75, gap: 1.5, justifyContent: 'flex-start', textAlign: 'left', font: 'inherit' }}>
+        <Typography sx={{ fontWeight: 700, flex: 1 }}>
+          <Box component="span" sx={{ color: colors.muted, mr: 1 }}>R{w.round}</Box>
+          {shortName(w.event)}
+          {history?.winners.includes(player) && ' 🏁'}
+        </Typography>
+        {!mine.length && <Typography variant="body2" sx={{ color: colors.muted }}>No picks sent</Typography>}
+        {mine.length > 0 && total != null && <Typography sx={{ fontWeight: 800, whiteSpace: 'nowrap' }}>{total} pts</Typography>}
+        {mine.length > 0 && <Box component="span" aria-hidden sx={{ color: colors.muted, fontSize: 22, lineHeight: 1, transform: open ? 'rotate(90deg)' : 'none', transition: 'transform 150ms' }}>›</Box>}
+      </ButtonBase>
+      {open && mine.length > 0 && (
+        <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: '1fr 1fr' }, columnGap: 6, rowGap: 3, pt: 0.5, pb: 3 }}>
+          {mine.map(({ s, entry }) => {
+            const isHeld = hidden(w.round, s.code);
+            return (
+              <Box key={s.code} sx={{ minWidth: 0 }}>
+                <Stack direction="row" justifyContent="space-between" alignItems="baseline" sx={{ pb: 0.75, borderBottom: `1px solid ${colors.border}` }}>
+                  <Link href={routeHref({ page: 'session', year, round: w.round, code: s.code })} color="inherit" sx={{ fontWeight: 700 }}>{SESSION_NAMES[s.code] ?? s.code}</Link>
+                  <Typography variant="body2" sx={{ color: colors.muted }}>{isHeld ? 'Hidden until you reveal it' : entry.points ? `${entry.total} pts` : 'Not scored yet'}</Typography>
+                </Stack>
+                {!isHeld && (
+                  <PickRows
+                    picks={entry.picks}
+                    calls={callsForSession(year, w.round, s.code, s.cars ?? 20)}
+                    choices={choicesForSession(year, w.round, s.code)}
+                    driver={driver}
+                    points={entry.points}
+                    top={s.top}
+                    right={s.right}
+                  />
+                )}
+              </Box>
+            );
+          })}
+        </Box>
+      )}
+    </Box>
   );
 }
 

@@ -13,6 +13,8 @@ export interface Picks {
   /** P1, P2, P3 (podium, or the top three in qualifying). */
   top: (number | null)[];
   calls: Record<string, boolean | null>;
+  /** "Pick one" questions, by id: a driver's number, a team's name, or how many (3 means 3 or more). */
+  choices?: Record<string, number | string | null>;
   at: string;
 }
 
@@ -110,7 +112,7 @@ const SESSION_WORDS: Record<string, string> = { R: 'the race', S: 'the sprint', 
 /** The first season with rotating questions. */
 export const ROTATION_FROM = 2027;
 /** How many questions each session asks. */
-export const QUESTIONS = { race: 3, qualifying: 2 };
+export const QUESTIONS = { race: 2, qualifying: 1 };
 
 interface CallDef {
   id: string;
@@ -176,7 +178,9 @@ function seeded(seed: string) {
 function drawFor(year: number, round: number, code: string): CallDef[] {
   const kind = code === 'R' || code === 'S' ? 'race' : 'qualifying';
   if (year < ROTATION_FROM) return LEGACY[kind].map((id) => POOL.find((c) => c.id === id)!);
-  const pool = POOL.filter((c) => c.kind === kind && (!c.only || c.only.includes(code)));
+  // a yes/no question that a "pick one" of the same session already covers would be asking twice
+  const covered = choiceDefs(year, round, code).flatMap((c) => c.covers ?? []);
+  const pool = POOL.filter((c) => c.kind === kind && (!c.only || c.only.includes(code)) && !covered.includes(c.id));
   const rnd = seeded(`${year}/${round}/${code}`);
   for (let i = pool.length - 1; i > 0; i--) {
     const j = Math.floor(rnd() * (i + 1));
@@ -201,6 +205,165 @@ export function answers(story: SessionStory): Record<string, boolean | null> {
   return Object.fromEntries(drawFor(m.year, m.round, m.code).map((c) => [c.id, c.answer(story)]));
 }
 
+// -- "pick one" questions ----------------------------------------------------------------
+
+export type ChoiceKind = 'driver' | 'team' | 'number';
+
+export interface Choice {
+  id: string;
+  kind: ChoiceKind;
+  question: string;
+  points: number;
+  /** Which teams (or their drivers) can be picked: the big four, everyone else, or all when missing. */
+  from?: 'top' | 'rest';
+}
+
+interface ChoiceDef extends Choice {
+  code: 'Q' | 'R';
+  /** What it is about: a weekend never asks two questions on the same topic. */
+  topic?: string;
+  /** Yes/no questions about the same thing, left out of that session's draw. */
+  covers?: string[];
+  /** Everything that counts as right (several when level); null when the data can't say. */
+  answer: (story: SessionStory) => (number | string)[] | null;
+}
+
+/** Highest "how many" answer: it means this many or more. */
+export const MANY = 3;
+
+/** The big four, for the "best of the rest" questions. Check it before each season (they led every one since 2023). */
+export const TOP_TEAMS = ['Ferrari', 'McLaren', 'Mercedes', 'Red Bull Racing'];
+const TOP_NAMES = 'Ferrari, McLaren, Mercedes and Red Bull';
+
+/** Can this team, or a driver of it, be picked for this question? */
+export const canPick = (c: Choice, team: string) => !c.from || TOP_TEAMS.includes(team) === (c.from === 'top');
+
+/** Whoever has the highest value, all of them when level. */
+function best<K>(values: Iterable<[K, number]>): K[] | null {
+  const all = [...values];
+  if (!all.length) return null;
+  const top = Math.max(...all.map(([, v]) => v));
+  return all.filter(([, v]) => v === top).map(([k]) => k);
+}
+/** Places gained from the grid by everyone who finished. */
+const gained = (st: SessionStory): [number, number][] => st.classification.filter((r) => finished(r) && r.grid && r.position).map((r) => [r.driver, r.grid! - r.position!]);
+/** Each driver's best through the official speed trap. */
+const trapSpeeds = (st: SessionStory): [number, number][] =>
+  st.laps.flatMap((s): [number, number][] => {
+    const v = s.trap.filter((x): x is number => x != null && x > 0);
+    return v.length ? [[s.driver, Math.max(...v)]] : [];
+  });
+/** The team with the best value: a level team is only listed once. */
+function bestTeam(st: SessionStory, values: [number, number][]): string[] | null {
+  const top = best(values);
+  return top && [...new Set(top.map((d) => teamOf(st, d)).filter((t): t is string => !!t))];
+}
+
+/** One number per team, added up over its cars. */
+function perTeam(st: SessionStory, values: [number, number][]): [string, number][] {
+  const sum = new Map<string, number>();
+  for (const [d, v] of values) {
+    const t = teamOf(st, d);
+    if (t) sum.set(t, (sum.get(t) ?? 0) + v);
+  }
+  return [...sum];
+}
+const RACE_POINTS = [25, 18, 15, 12, 10, 8, 6, 4, 2, 1];
+/** Race points per team, zeros included. Worked out from the places: the feed sometimes leaves points blank. */
+const teamPoints = (st: SessionStory): [string, number][] =>
+  st.classification.some((r) => finished(r) && r.position) ? perTeam(st, st.classification.map((r) => [r.driver, finished(r) && r.position ? RACE_POINTS[r.position - 1] ?? 0 : 0])) : [];
+/** How many places apart each team's two cars ended up. */
+function teamGaps(st: SessionStory, rows: ClassificationRow[]): [string, number][] {
+  const by = new Map<string, number[]>();
+  for (const r of rows) {
+    const t = teamOf(st, r.driver);
+    if (t && typeof r.position === 'number') by.set(t, [...(by.get(t) ?? []), r.position]);
+  }
+  return [...by].flatMap(([t, p]): [string, number][] => (p.length === 2 ? [[t, Math.abs(p[0] - p[1])]] : []));
+}
+const isTop = (t: string | undefined) => !!t && TOP_TEAMS.includes(t);
+
+const DRIVER_CHOICES: ChoiceDef[] = [
+  { id: 'gain', topic: 'gain', code: 'R', covers: ['gain10'], question: 'Who gains the most places in the race?', answer: (st) => { const g = gained(st); return g.some(([, n]) => n > 0) ? best(g) : null; } },
+  { id: 'lose', code: 'R', question: 'Who loses the most places in the race? (Only cars that finish count.)', answer: (st) => { const l = gained(st).map(([d, n]): [number, number] => [d, -n]); return l.some(([, n]) => n > 0) ? best(l) : null; } },
+  { id: 'fastestLap', code: 'R', question: 'Who sets the fastest lap of the race?', answer: (st) => best(st.fastest.map((f): [number, number] => [f.driver, -f.time])) },
+  { id: 'topSpeed', topic: 'speed', code: 'R', question: 'Who has the highest top speed in the race?', answer: (st) => best(trapSpeeds(st)) },
+  { id: 'overtaker', code: 'R', question: 'Who makes the most overtakes in the race?', answer: (st) => { const n = new Map<number, number>(); for (const o of onTrackOvertakes(st)) n.set(o.by, (n.get(o.by) ?? 0) + 1); return best(n); } },
+  { id: 'p11', code: 'Q', question: 'Who finishes 11th in qualifying, just missing the final part?', answer: (st) => { const r = st.classification.filter((x) => x.position === 11); return r.length ? r.map((x) => x.driver) : null; } },
+  { id: 'restDriver', topic: 'rest', from: 'rest', code: 'R', question: `Best of the rest: who finishes highest in the race, leaving out ${TOP_NAMES}?`, answer: (st) => best(st.classification.filter((r) => finished(r) && r.position && !isTop(teamOf(st, r.driver))).map((r): [number, number] => [r.driver, -r.position!])) },
+].map((c) => ({ ...c, kind: 'driver', points: 10 }) as ChoiceDef);
+
+const TEAM_CHOICES: ChoiceDef[] = [
+  { id: 'pitTeam', code: 'R', question: 'Which team makes the fastest pit stop?', answer: (st) => bestTeam(st, st.pits.filter((p) => p.stop && p.stop > 1.5).map((p): [number, number] => [p.driver, -p.stop!])) },
+  { id: 'speedTeam', topic: 'speed', code: 'R', question: 'Which team has the highest top speed in the race?', answer: (st) => bestTeam(st, trapSpeeds(st)) },
+  { id: 'teamGain', topic: 'gain', code: 'R', covers: ['gain10'], question: 'Which team gains the most places in the race? (Adding up its cars that finish.)', answer: (st) => { const g = perTeam(st, gained(st)); return g.some(([, n]) => n > 0) ? best(g) : null; } },
+  { id: 'teamPoints', code: 'R', question: 'Which team scores the most points in the race?', answer: (st) => best(teamPoints(st)) },
+  { id: 'restTeam', topic: 'rest', from: 'rest', code: 'R', question: `Best of the rest: which team scores the most points in the race, leaving out ${TOP_NAMES}?`, answer: (st) => { const p = teamPoints(st).filter(([t]) => !isTop(t)); return p.some(([, n]) => n > 0) ? best(p) : null; } },
+  { id: 'topWorst', from: 'top', code: 'R', question: `Which of the big four (${TOP_NAMES}) scores the fewest points in the race?`, answer: (st) => best(teamPoints(st).filter(([t]) => isTop(t)).map(([t, n]): [string, number] => [t, -n])) },
+  { id: 'qualiApart', code: 'Q', question: "Which team's two drivers end qualifying furthest apart?", answer: (st) => best(teamGaps(st, st.classification)) },
+  { id: 'raceTogether', code: 'R', question: "Which team's two drivers finish the race closest together? (Both have to finish.)", answer: (st) => best(teamGaps(st, st.classification.filter(finished)).map(([t, n]): [string, number] => [t, -n])) },
+].map((c) => ({ ...c, kind: 'team', points: 5 }) as ChoiceDef);
+
+/** Asked every weekend. */
+const INTERRUPTIONS: ChoiceDef = { id: 'interruptions', kind: 'number', points: 5, code: 'R', covers: ['sc', 'raceRed'], question: 'How many interruptions in the race? (Safety cars, virtual safety cars and red flags.)', answer: (st) => [Math.min(MANY, st.periods.length)] };
+
+/** How many "pick a driver" questions a weekend has; there's also one team and the interruptions. */
+const DRIVER_QUESTIONS = 2;
+/** All of a weekend's questions, for the texts. */
+export const WEEKEND_QUESTIONS = QUESTIONS.qualifying + QUESTIONS.race + DRIVER_QUESTIONS + 2;
+
+const draws = new Map<string, ChoiceDef[]>();
+/**
+ * A weekend's "pick one" questions, qualifying and race together. Goes through
+ * the season in order, taking the least used ones: never one from the weekend
+ * before, never two on the same topic.
+ */
+function weekendChoices(year: number, round: number): ChoiceDef[] {
+  const known = draws.get(`${year}/${round}`);
+  if (known) return known;
+  const used = new Map<string, number>();
+  let before: ChoiceDef[] = [];
+  for (let r = 1; r <= Math.max(1, round); r++) {
+    const rnd = seeded(`${year}/${r}/choices`);
+    const now: ChoiceDef[] = [];
+    const take = (pool: ChoiceDef[]) => {
+      const free = pool.filter((c) => !before.includes(c) && !now.includes(c) && !(c.topic && now.some((x) => x.topic === c.topic)));
+      const least = Math.min(...free.map((c) => used.get(c.id) ?? 0));
+      const next = free.filter((c) => (used.get(c.id) ?? 0) === least);
+      const c = next[Math.floor(rnd() * next.length)];
+      used.set(c.id, least + 1);
+      now.push(c);
+    };
+    for (let i = 0; i < DRIVER_QUESTIONS; i++) take(DRIVER_CHOICES);
+    take(TEAM_CHOICES);
+    draws.set(`${year}/${r}`, [...now, INTERRUPTIONS]);
+    before = now;
+  }
+  return draws.get(`${year}/${Math.max(1, round)}`)!;
+}
+
+function choiceDefs(year: number, round: number, code: string): ChoiceDef[] {
+  return year < ROTATION_FROM ? [] : weekendChoices(year, round).filter((c) => c.code === code);
+}
+
+export function choicesForSession(year: number, round: number, code: string): Choice[] {
+  return choiceDefs(year, round, code).map(({ id, kind, question, points, from }) => ({ id, kind, question, points, ...(from ? { from } : {}) }));
+}
+
+/** What counts as right for each of a session's "pick one" questions. */
+export function choiceAnswers(story: SessionStory): Record<string, (number | string)[] | null> {
+  const m = story.meta;
+  return Object.fromEntries(choiceDefs(m.year, m.round, m.code).map((c) => [c.id, c.answer(story)]));
+}
+
+/** A "pick one" answer in words. */
+export function choiceText(c: Choice, value: number | string | null | undefined, driver: (n: number) => string): string {
+  if (value == null) return '–';
+  if (c.kind === 'driver') return driver(Number(value));
+  if (c.kind === 'number') return Number(value) >= MANY ? `${MANY} or more` : String(value);
+  return String(value);
+}
+
 // -- scoring ---------------------------------------------------------------------------
 
 export interface ScoreItem {
@@ -216,6 +379,9 @@ export interface Score {
 }
 
 export const POINTS = { exact: 10, inTop3: 5, call: 3 };
+/** The most a weekend can pay: two top threes, the yes/no questions and the "pick ones". */
+export const WEEKEND_MAX = 2 * 3 * POINTS.exact + (QUESTIONS.qualifying + QUESTIONS.race) * POINTS.call + DRIVER_QUESTIONS * DRIVER_CHOICES[0].points + TEAM_CHOICES[0].points + INTERRUPTIONS.points;
+export const CHOICE_POINTS = { driver: DRIVER_CHOICES[0].points, other: TEAM_CHOICES[0].points };
 
 export function topThree(story: SessionStory): number[] {
   return story.classification
@@ -238,6 +404,11 @@ export function score(story: SessionStory, picks: Picks): Score {
     const pick = picks.calls[call.id];
     const truth = result[call.id];
     items.push({ label: call.question, points: pick != null && truth != null && pick === truth ? POINTS.call : 0, max: POINTS.call });
+  }
+  const right = choiceAnswers(story);
+  for (const c of choicesForSession(story.meta.year, story.meta.round, story.meta.code)) {
+    const pick = picks.choices?.[c.id];
+    items.push({ label: `${c.question} ${choiceText(c, pick, (n) => drivers.get(n)?.code ?? `#${n}`)}`, points: pick != null && right[c.id]?.includes(pick) ? c.points : 0, max: c.points });
   }
   return { total: items.reduce((a, i) => a + i.points, 0), max: items.reduce((a, i) => a + i.max, 0), items };
 }
@@ -270,7 +441,7 @@ export function importChallengeFromUrl(): { name: string; session: string } | nu
     if (!data?.n || !data.s || !Array.isArray(data.p?.top)) return null;
     const name = String(data.n).slice(0, 24);
     if (name === playerName()) return null; // your own link
-    saveFriendPicks(name, String(data.s), { top: data.p.top.slice(0, 3).map((x) => (typeof x === 'number' ? x : null)), calls: data.p.calls ?? {}, at: String(data.p.at ?? '') });
+    saveFriendPicks(name, String(data.s), { top: data.p.top.slice(0, 3).map((x) => (typeof x === 'number' ? x : null)), calls: data.p.calls ?? {}, choices: data.p.choices ?? {}, at: String(data.p.at ?? '') });
     return { name, session: String(data.s) };
   } catch {
     window.history.replaceState(null, '', clean || '#/');

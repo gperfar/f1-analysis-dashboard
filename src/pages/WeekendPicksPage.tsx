@@ -6,16 +6,18 @@
  * picks (2026/23/Q, 2026/23/R), so scoring and the league work unchanged.
  */
 import { useEffect, useMemo, useState } from 'react';
-import { Alert, Box, Button, Chip, Container, Paper, Stack, Typography } from '@mui/material';
-import type { DriverRef, SeasonEvent } from '../lib/story';
+import { Alert, Box, Button, Container, Paper, Stack, Typography } from '@mui/material';
+import type { DriverRef, SeasonEvent, SeasonStory } from '../lib/story';
 import { byLastName } from '../lib/story';
 import { loadSeason, loadStory } from '../lib/data';
 import { HowItWorksLink } from './HowItWorksPage';
 import { routeHref, useAsync } from '../hooks';
 import { picksCloseAt, picksOpenAt } from '../lib/championship';
-import { callsForSession, markSent, Picks, picksEmail, savePicks, sentWeekends, useGame, WEEKEND_CODES } from '../lib/game';
+import { callsForSession, choicesForSession, choiceText, markSent, Picks, picksEmail, POINTS, savePicks, sentWeekends, useGame, WEEKEND_CODES } from '../lib/game';
+import { GRIDS } from '../lib/seasonPicks';
 import { sessionId } from '../lib/spoilers';
 import { ErrorBox, Loading } from '../components/ui';
+import PickRows from '../components/PickRows';
 import SendPicks from '../components/SendPicks';
 import { PicksEditor } from '../components/Predictions';
 import { colors } from '../theme';
@@ -28,15 +30,20 @@ const LABEL: Record<string, { title: string; top: string; kind: 'qualifying' | '
 
 /**
  * The entry list to pick from: the latest race of the season (its line-up is
- * what will race), else this weekend's latest practice, else last season's
+ * what will race), else the season's own line-up once the feed knows it (from
+ * the first test), else this weekend's latest practice, else last season's
  * final race.
  */
-async function entryList(year: number, round: number, events: SeasonEvent[]): Promise<DriverRef[]> {
+async function entryList({ year, events, drivers }: SeasonStory, round: number): Promise<DriverRef[]> {
   const now = Date.now();
   const ended = (e: SeasonEvent, code: string) => e.sessions.some((s) => s.code === code && Date.parse(s.dateEnd) < now);
   const tries: [number, number, string][] = [];
   const lastRace = [...events].reverse().find((e) => e.round < round && ended(e, 'R'));
   if (lastRace) tries.push([year, lastRace.round, 'R']);
+  // before the first race: everyone on our grid, with the numbers they'll race under
+  const grid = GRIDS[year] ?? [];
+  const lineUp = drivers.filter((d) => grid.some((g) => g.code === d.code));
+  if (!lastRace && grid.length && lineUp.length === grid.length) return lineUp.map((d) => ({ ...d, dashed: lineUp.find((x) => x.team === d.team) !== d })).sort(byLastName);
   const here = events.find((e) => e.round === round);
   for (const code of ['FP3', 'FP2', 'FP1']) if (here && ended(here, code)) tries.push([year, round, code]);
   try {
@@ -60,7 +67,7 @@ async function entryList(year: number, round: number, events: SeasonEvent[]): Pr
 export default function WeekendPicksPage({ year, round }: { year: number; round: number }) {
   const season = useAsync(() => loadSeason(year), `season-${year}`);
   const event = season.data?.events.find((e) => e.round === round);
-  const drivers = useAsync(() => (season.data ? entryList(year, round, season.data.events) : new Promise<DriverRef[]>(() => {})), `entries-${year}/${round}-${!!season.data}`);
+  const drivers = useAsync(() => (season.data ? entryList(season.data, round) : new Promise<DriverRef[]>(() => {})), `entries-${year}/${round}-${!!season.data}`);
 
   useEffect(() => {
     if (event) document.title = `${event.name} ${year} · Weekend picks · F1 Analysis`;
@@ -92,6 +99,8 @@ function Picker({ year, event, drivers }: { year: number; event: SeasonEvent; dr
   const sent = sentWeekends()[weekend];
   const byNumber = useMemo(() => new Map(drivers.map((d) => [d.number, d])), [drivers]);
   const calls = (c: string) => callsForSession(year, event.round, c, drivers.length);
+  const choices = (c: string) => choicesForSession(year, event.round, c);
+  const codeOf = (n: number) => byNumber.get(n)?.code ?? `#${n}`;
 
   const picked = codes.some((c) => drafts[c].top.some((x) => x != null));
 
@@ -100,6 +109,7 @@ function Picker({ year, event, drivers }: { year: number; event: SeasonEvent; dr
     return [
       `${LABEL[c].title}: ${d.top.map((n, i) => `P${i + 1} ${n == null ? '–' : byNumber.get(n)?.code ?? n}`).join(', ')}`,
       ...calls(c).filter((q) => d.calls[q.id] != null).map((q) => `  ${q.question} ${d.calls[q.id] ? 'Yes' : 'No'}`),
+      ...choices(c).filter((q) => d.choices?.[q.id] != null).map((q) => `  ${q.question} ${choiceText(q, d.choices![q.id], codeOf)}`),
     ];
   });
   const openAt = picksOpenAt(event);
@@ -135,12 +145,12 @@ function Picker({ year, event, drivers }: { year: number; event: SeasonEvent; dr
             {LABEL[c].title}
           </Typography>
           <Typography variant="body2" sx={{ color: colors.muted, mb: 1.5 }}>
-            {LABEL[c].top}, then the calls. Exact spot 10 pts, right driver wrong spot 5, each call 3.
+            {LABEL[c].top}, then the questions. Right place {POINTS.exact} points, right driver in the wrong place {POINTS.inTop3}, each yes/no {POINTS.call}.
           </Typography>
           {closed ? (
-            <Summary picks={drafts[c]} calls={calls(c)} byNumber={byNumber} />
+            <Summary picks={drafts[c]} calls={calls(c)} choices={choices(c)} byNumber={byNumber} />
           ) : (
-            <PicksEditor drivers={drivers} calls={calls(c)} draft={drafts[c]} setDraft={(f) => setDrafts((all) => ({ ...all, [c]: f(all[c]) }))} />
+            <PicksEditor drivers={drivers} calls={calls(c)} choices={choices(c)} draft={drafts[c]} setDraft={(f) => setDrafts((all) => ({ ...all, [c]: f(all[c]) }))} />
           )}
         </Paper>
       ))}
@@ -170,16 +180,9 @@ function Picker({ year, event, drivers }: { year: number; event: SeasonEvent; dr
   );
 }
 
-function Summary({ picks, calls, byNumber }: { picks: Picks; calls: ReturnType<typeof callsForSession>; byNumber: Map<number, DriverRef> }) {
+function Summary({ picks, calls, choices, byNumber }: { picks: Picks; calls: ReturnType<typeof callsForSession>; choices: ReturnType<typeof choicesForSession>; byNumber: Map<number, DriverRef> }) {
   if (!picks.top.some((x) => x != null)) return <Typography sx={{ color: colors.muted }}>No picks made.</Typography>;
-  return (
-    <Stack direction="row" spacing={0.75} sx={{ flexWrap: 'wrap', rowGap: 0.75 }}>
-      {picks.top.map((d, i) => (
-        <Chip key={i} size="small" variant="outlined" label={`P${i + 1} ${d == null ? '–' : byNumber.get(d)?.code ?? d}`} sx={{ borderColor: d == null ? colors.border : byNumber.get(d)?.color }} />
-      ))}
-      {calls.map((c) => picks.calls[c.id] != null && <Chip key={c.id} size="small" variant="outlined" label={`${c.question.replace(/\?$/, '')}: ${picks.calls[c.id] ? 'yes' : 'no'}`} />)}
-    </Stack>
-  );
+  return <PickRows picks={picks} calls={calls} choices={choices} driver={(n) => (byNumber.has(n) ? `${byNumber.get(n)!.name} #${n}` : `#${n}`)} />;
 }
 
 function countdown(ms: number): string {

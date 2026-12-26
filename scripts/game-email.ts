@@ -65,9 +65,9 @@ export function welcomeEmail(season: SeasonStory, now: number): Mail {
   const invited = host() ? `${host()} has invited you` : "You've been invited";
   const next = `There's nothing to sign up for. We'll email you on ${new Date(SEASON_PICKS_OPEN).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', timeZone: 'UTC' })} when the season picks open, and you'll choose your nickname with your first picks.`;
   const how: [string, string, string][] = [
-    ['🎯', 'Pick before each weekend', 'The top three in qualifying and the race, plus a few yes/no questions. It takes about two minutes.'],
+    ['🎯', 'Pick before each weekend', 'The top three in qualifying and the race, plus a few questions, like who makes the fastest pit stop. It takes about two minutes.'],
     ['✉️', 'Send them by email', 'No app, no account. Change your mind as often as you like until the weekend’s first qualifying.'],
-    ['🏆', 'Climb the table', `10 points for an exact place, 5 for the right driver in the wrong place, 3 for each question. ${season.events.length} weekends, one champion.`],
+    ['🏆', 'Climb the table', `10 points for an exact place, 5 for the right driver in the wrong place, and 3 to 10 for each question. ${season.events.length} weekends, one champion.`],
     ['🔮', 'Call the whole season', 'New this year: pick the champions before the first race, and find out in December who saw it coming.'],
   ];
   const dates: [string, string][] = [

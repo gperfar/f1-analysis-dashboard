@@ -6,7 +6,7 @@ import { useState } from 'react';
 import { Box, Button, Chip, MenuItem, Paper, Select, Stack, TextField, ToggleButton, ToggleButtonGroup, Typography } from '@mui/material';
 import type { DriverRef, SessionStory } from '../lib/story';
 import { byLastName } from '../lib/story';
-import { Call, callsFor, challengeLink, isLeagueMe, Picks, savePicks, score, setPlayerName, useGame } from '../lib/game';
+import { Call, callsFor, canPick, challengeLink, Choice, choicesForSession, choiceText, MANY, POINTS, isLeagueMe, Picks, savePicks, score, setPlayerName, useGame } from '../lib/game';
 import { isHidden, isRevealed, sessionId } from '../lib/spoilers';
 import { loadChampionship, loadStory } from '../lib/data';
 import { seasonPayout, standings } from '../lib/championship';
@@ -27,6 +27,7 @@ export function PicksPanel({ story }: { story: SessionStory }) {
   const [nameDraft, setNameDraft] = useState(name);
   const [shareState, setShareState] = useState<'idle' | 'name' | 'copied'>('idle');
   const calls = callsFor(story);
+  const choices = choicesForSession(year, round, code);
   const drivers = new Map(story.drivers.map((d) => [d.number, d]));
   // In a race, list drivers in grid order, but only once its qualifying has been revealed.
   const gridKnown = kind === 'race' && !isHidden(year, round, 'Q', dateStart);
@@ -68,10 +69,10 @@ export function PicksPanel({ story }: { story: SessionStory }) {
       {editing ? (
         <>
           <Typography variant="body2" sx={{ color: colors.muted, mb: 1.5 }}>
-            Pick the {label.toLowerCase()} and answer the calls. Exact spot {10} pts, right driver wrong spot 5, each call 3.
-            {kind === 'race' && !gridKnown && ' (Drivers are listed by team; reveal the qualifying first to see the grid.)'}
+            Pick the {label.toLowerCase()} and answer the questions. Right place {POINTS.exact} points, right driver in the wrong place {POINTS.inTop3}, each yes/no {POINTS.call}.
+            {kind === 'race' && !gridKnown && ' (Reveal the qualifying first to see drivers in grid order.)'}
           </Typography>
-          <PicksEditor drivers={options} calls={calls} draft={draft} setDraft={setDraft} gridOf={gridKnown ? (n) => story.classification.find((r) => r.driver === n)?.grid ?? null : undefined} />
+          <PicksEditor drivers={options} calls={calls} choices={choices} draft={draft} setDraft={setDraft} gridOf={gridKnown ? (n) => story.classification.find((r) => r.driver === n)?.grid ?? null : undefined} />
           <Button
             variant="contained"
             sx={{ mt: 2 }}
@@ -91,6 +92,7 @@ export function PicksPanel({ story }: { story: SessionStory }) {
               {saved.top.map((d, i) => (
                 <Chip key={i} size="small" label={`P${i + 1} ${d == null ? '–' : drivers.get(d)?.code ?? d}`} sx={{ border: `1px solid ${d == null ? colors.border : drivers.get(d)?.color}` }} variant="outlined" />
               ))}
+              {choices.map((c) => saved.choices?.[c.id] != null && <Chip key={c.id} size="small" variant="outlined" label={`${c.question} ${choiceText(c, saved.choices[c.id], (n) => drivers.get(n)?.code ?? `#${n}`)}`} />)}
               {calls.map((c) => saved.calls[c.id] != null && <Chip key={c.id} size="small" variant="outlined" label={`${c.question.replace(/\?$/, '')}: ${saved.calls[c.id] ? 'yes' : 'no'}`} />)}
             </Stack>
             <Stack direction="row" spacing={1} alignItems="center" sx={{ mt: 1.5, flexWrap: 'wrap', rowGap: 1 }}>
@@ -131,8 +133,8 @@ export function PicksPanel({ story }: { story: SessionStory }) {
   );
 }
 
-/** The three position pickers and the yes/no calls. */
-export function PicksEditor({ drivers, calls, draft, setDraft, gridOf }: { drivers: DriverRef[]; calls: Call[]; draft: Picks; setDraft: (f: (d: Picks) => Picks) => void; gridOf?: (driver: number) => number | null }) {
+/** The three position pickers, the yes/no calls and the "pick one" questions. */
+export function PicksEditor({ drivers, calls, choices = [], draft, setDraft, gridOf }: { drivers: DriverRef[]; calls: Call[]; choices?: Choice[]; draft: Picks; setDraft: (f: (d: Picks) => Picks) => void; gridOf?: (driver: number) => number | null }) {
   const byNumber = new Map(drivers.map((d) => [d.number, d]));
   return (
     <>
@@ -176,6 +178,49 @@ export function PicksEditor({ drivers, calls, draft, setDraft, gridOf }: { drive
           </Stack>
         ))}
       </Stack>
+      {choices.map((c) => (
+        <Box key={c.id} sx={{ mt: 2 }}>
+          <Typography variant="body2" sx={{ mb: 0.75 }}>
+            {c.question} <Box component="span" sx={{ color: colors.muted, whiteSpace: 'nowrap' }}>{c.points} pts</Box>
+          </Typography>
+          {c.kind === 'number' ? (
+            <ToggleButtonGroup size="small" exclusive value={draft.choices?.[c.id] ?? null} onChange={(_, v) => setDraft((d) => ({ ...d, choices: { ...d.choices, [c.id]: v } }))} aria-label={c.question}>
+              {Array.from({ length: MANY + 1 }, (_, n) => (
+                <ToggleButton key={n} value={n} sx={{ px: 2, textTransform: 'none' }}>{choiceText(c, n, String)}</ToggleButton>
+              ))}
+            </ToggleButtonGroup>
+          ) : (
+            <Select
+              size="small"
+              displayEmpty
+              value={draft.choices?.[c.id] ?? ''}
+              onChange={(e) => {
+                const v = e.target.value;
+                setDraft((d) => ({ ...d, choices: { ...d.choices, [c.id]: v === '' ? null : v } }));
+              }}
+              inputProps={{ 'aria-label': c.question }}
+              sx={{ width: { xs: '100%', sm: 260 } }}
+              renderValue={(v: number | string) => (v === '' ? <span style={{ color: colors.muted }}>{c.kind === 'team' ? 'Pick a team' : 'Pick a driver'}</span> : choiceText(c, v, (n) => byNumber.get(n)?.name ?? `#${n}`))}
+            >
+              <MenuItem value=""><em>No pick</em></MenuItem>
+              {c.kind === 'team'
+                ? [...new Set(drivers.map((d) => d.team))].filter((t) => canPick(c, t)).sort((a, b) => a.localeCompare(b)).map((t) => (
+                    <MenuItem key={t} value={t}>
+                      <Box sx={{ width: 4, height: 14, bgcolor: drivers.find((d) => d.team === t)?.color, mr: 1, borderRadius: 1 }} />
+                      {t}
+                    </MenuItem>
+                  ))
+                : drivers.filter((d) => canPick(c, d.team)).map((d) => (
+                    <MenuItem key={d.number} value={d.number}>
+                      <Box sx={{ width: 4, height: 14, bgcolor: d.color, mr: 1, borderRadius: 1 }} />
+                      {d.name}
+                      <Typography component="span" variant="caption" sx={{ color: colors.muted, ml: 1 }}>{d.team}</Typography>
+                    </MenuItem>
+                  ))}
+            </Select>
+          )}
+        </Box>
+      ))}
     </>
   );
 }

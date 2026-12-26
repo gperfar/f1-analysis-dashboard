@@ -9,13 +9,11 @@ import { Box, Button, Container, Link, Paper, Stack, Typography } from '@mui/mat
 import { ErrorBox, Loading, Panel } from '../components/ui';
 import { arePicksOpen, areSeasonPicksOpen, picksCloseAt, seasonPicksCloseAt } from '../lib/championship';
 import { loadSeason } from '../lib/data';
-import { POINTS, QUESTIONS } from '../lib/game';
+import { CHOICE_POINTS, POINTS, QUESTIONS, WEEKEND_MAX, WEEKEND_QUESTIONS } from '../lib/game';
 import { FIELDS, GRIDS, SEASON_CALL_POINTS, SEASON_CALLS, SEASON_MAX, SEASON_NEARLY, SEASON_PICKS_OPEN } from '../lib/seasonPicks';
 import type { SeasonStory } from '../lib/story';
 import { routeHref, useAsync } from '../hooks';
 import { colors } from '../theme';
-
-const WEEKEND_MAX = 2 * 3 * POINTS.exact + (QUESTIONS.qualifying + QUESTIONS.race) * POINTS.call;
 
 const date = (t: number) => new Date(t).toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' });
 const dateTime = (t: number) => new Date(t).toLocaleString(undefined, { weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' });
@@ -45,14 +43,19 @@ function Rules({ season }: { season: SeasonStory }) {
 
   const faqs: [string, ReactNode][] = [
     ['Do I need an account or an app?', 'No. You make your picks on this site, and it writes an email for you. You just press Send.'],
-    ['Do I have to know a lot about F1?', "No. You pick from a list of drivers and answer yes or no. Guessing is allowed, and it's surprising how often it works."],
+    ['Do I have to know a lot about F1?', "No. You pick from lists of drivers and teams, and answer a few questions. Guessing is allowed, and it's surprising how often it works."],
     ['Can I change my picks?', 'Yes, as often as you like until they close. Send them again: only the last email that arrives before then counts, and it replaces everything in the earlier ones.'],
     ['What if I miss a weekend?', "You score nothing that weekend, and that's all. There's no penalty, and you're still in for the next one."],
     ['Can someone join late?', "Yes, at any weekend. They start from zero, and season picks can't be made once they've closed."],
     ['Can I leave some picks blank?', 'Yes, as long as you pick at least one driver (or, in the season picks, a team). Blanks score nothing, so a guess is always better.'],
     ['Can the others see my picks?', "Not on the site until they close. After that, everyone's are shown on the championship page."],
     ['What happens on sprint weekends?', "You still pick the main qualifying and the Grand Prix, not the sprint. But picks close earlier, when sprint qualifying starts, which is usually on Friday."],
-    ['Do grid penalties count?', "No. Your qualifying picks are compared with the qualifying result, even if someone starts further back because of a penalty."],
+    ['What are the questions like?', `There are ${WEEKEND_QUESTIONS} each weekend: ${QUESTIONS.qualifying + QUESTIONS.race} yes/no, two where you pick a driver (like the fastest lap or the most overtakes), one where you pick a team (like the fastest pit stop or the most points), and how many interruptions the race has. Apart from the interruptions, they change every weekend. Everyone gets the same ones.`],
+    ['Why do some questions leave out the big teams?', 'To make them harder to guess. "Best of the rest" questions leave out Ferrari, McLaren, Mercedes and Red Bull, and you can only pick from the others.'],
+    ['What if two drivers or teams are level on a question?', "Both count as right. Picking either one gets you the full points."],
+    ['What counts as an interruption?', 'Every safety car, virtual safety car and red flag in the race. If a safety car turns into a red flag, that is two.'],
+    ['Who counts for places gained and lost?', 'Everyone who finishes the race, comparing where they started with where they finished. Cars that retire do not count. Someone starting from the pit lane counts as starting from the back.'],
+    ['Do grid penalties count?', "Not for your qualifying picks: they are compared with the qualifying result, even if someone starts further back. For places gained and lost, the real starting place counts."],
     ['What if the result changes after the race?', "The points are worked out again about four hours after the session, so a penalty or disqualification that evening still counts. Anything decided later doesn't change them."],
     ['What if a driver I picked does not race?', 'That pick scores nothing. If you hear about it before picks close, you can send new ones.'],
     ['What if two of us are level?', 'Whoever has won more weekends goes ahead. If that is level too, the best single weekend decides. After that, you share the place.'],
@@ -78,7 +81,7 @@ function Rules({ season }: { season: SeasonStory }) {
 
       <Panel title="Every weekend, in three steps">
         {([
-          ['1', 'Make your picks', `The top three in qualifying, the top three in the race, and ${QUESTIONS.qualifying + QUESTIONS.race} yes/no questions that change every weekend. They open two weeks before.`],
+          ['1', 'Make your picks', `The top three in qualifying, the top three in the race, and ${WEEKEND_QUESTIONS} questions, most of which change every weekend. They open two weeks before.`],
           ['2', 'Press Send', 'The site writes an email with your picks in it. Send it before the first qualifying starts.'],
           ['3', 'Watch the race', 'The points are added up by themselves, usually within a few hours of the race.'],
         ] as const).map(([n, title, body]) => (
@@ -102,6 +105,8 @@ function Rules({ season }: { season: SeasonStory }) {
           <Row label="Right driver, right place" value={POINTS.exact} />
           <Row label="Right driver, wrong place in the top three" value={POINTS.inTop3} />
           <Row label="Each yes/no question you get right" value={POINTS.call} />
+          <Row label="Each driver question, like who gains the most places" value={CHOICE_POINTS.driver} />
+          <Row label="Team question, and the number of interruptions" value={CHOICE_POINTS.other} />
           <Example />
         </Panel>
       </Box>

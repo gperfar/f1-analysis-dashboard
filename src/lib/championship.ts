@@ -8,8 +8,8 @@
  * nicknames and picks, never addresses, and a weekend's picks only once it
  * has closed.
  */
-import { callsForSession, Picks, score, topThree, WEEKEND_CODES, WeekendEntry } from './game';
-import { cleanSeasonPicks, SEASON_PICKS_OPEN, SeasonEntry, SeasonOutcome, SeasonPicks, scoreSeason } from './seasonPicks';
+import { callsForSession, choiceAnswers, choicesForSession, MANY, Picks, score, topThree, WEEKEND_CODES, WeekendEntry } from './game';
+import { cleanSeasonPicks, GRIDS, SEASON_PICKS_OPEN, SeasonEntry, SeasonOutcome, SeasonPicks, scoreSeason } from './seasonPicks';
 import type { SeasonEvent, SeasonStory, SessionStory } from './story';
 
 export const CHAMPIONSHIP_VERSION = 1;
@@ -32,7 +32,9 @@ export interface ChampionshipSession {
   /** The actual top three, and how many cars were entered (some questions mention it); null until scored. */
   top: number[] | null;
   cars: number | null;
-  /** `points`: what each pick earned: P1, P2, P3, then the session's questions in order. */
+  /** What was right for each "pick one" question, once scored. */
+  right?: Record<string, (number | string)[] | null>;
+  /** `points`: what each pick earned: P1, P2, P3, the yes/no questions, then the "pick ones". */
   entries: { player: string; picks: Picks; total: number | null; max: number | null; points: number[] | null }[];
 }
 
@@ -84,9 +86,9 @@ export function cleanName(raw: string): string {
 }
 
 /** Only what the picks page could have produced: three different drivers, and yes/no to this session's questions. */
-function cleanPicks(raw: unknown, year: number, round: number, code: string, at: string): Picks | null {
+function cleanPicks(raw: unknown, year: number, round: number, code: string, at: string, teams: Set<string>): Picks | null {
   if (!raw || typeof raw !== 'object') return null;
-  const { top, calls } = raw as Partial<Picks>;
+  const { top, calls, choices } = raw as Partial<Picks>;
   const seen = new Set<number>();
   const drivers = [0, 1, 2].map((i) => {
     const d = Array.isArray(top) ? top[i] : null;
@@ -96,8 +98,13 @@ function cleanPicks(raw: unknown, year: number, round: number, code: string, at:
   });
   const answers: Record<string, boolean> = {};
   for (const { id } of callsForSession(year, round, code, 20)) if (typeof calls?.[id] === 'boolean') answers[id] = calls[id] as boolean;
-  if (!seen.size && !Object.keys(answers).length) return null;
-  return { top: drivers, calls: answers, at };
+  const chosen: Record<string, number | string> = {};
+  for (const { id, kind } of choicesForSession(year, round, code)) {
+    const v = choices && typeof choices === 'object' ? choices[id] : null;
+    if (kind === 'team' ? typeof v === 'string' && teams.has(v) : typeof v === 'number' && Number.isInteger(v) && (kind === 'driver' ? v >= 1 && v <= 99 : v >= 0 && v <= MANY)) chosen[id] = v!;
+  }
+  if (!seen.size && !Object.keys(answers).length && !Object.keys(chosen).length) return null;
+  return { top: drivers, calls: answers, ...(Object.keys(chosen).length ? { choices: chosen } : {}), at };
 }
 
 interface BuildInput {
@@ -132,6 +139,7 @@ export async function buildChampionship({ season, received, receivedSeason = [],
     nameOf.set(m.from, name);
   }
 
+  const teams = new Set([...(GRIDS[year] ?? []), ...season.drivers].map((d) => d.team));
   let late = 0;
   let waiting = 0;
   const weekends: ChampionshipData['weekends'] = [];
@@ -156,7 +164,7 @@ export async function buildChampionship({ season, received, receivedSeason = [],
       const picks = new Map<string, Picks>();
       for (const e of before?.sessions.find((s) => s.code === code)?.entries ?? []) if (!latest.has(e.player)) picks.set(e.player, e.picks);
       for (const [player, m] of latest) {
-        const p = cleanPicks(m.entry.p[code], year, event.round, code, new Date(m.receivedAt).toISOString());
+        const p = cleanPicks(m.entry.p[code], year, event.round, code, new Date(m.receivedAt).toISOString(), teams);
         if (p) picks.set(player, p);
       }
       if (!picks.size) continue;
@@ -165,6 +173,7 @@ export async function buildChampionship({ season, received, receivedSeason = [],
         code,
         top: result ? topThree(result) : null,
         cars: result?.drivers.length ?? null,
+        ...(result && choicesForSession(year, event.round, code).length ? { right: choiceAnswers(result) } : {}),
         entries: [...picks].map(([player, p]) => {
           const s = result ? score(result, p) : null;
           return { player, picks: p, total: s?.total ?? null, max: s?.max ?? null, points: s?.items.map((i) => i.points) ?? null };

@@ -10,7 +10,7 @@ import { ErrorBox, Loading } from '../components/ui';
 import { picksCloseAt } from '../lib/championship';
 import { loadSeason } from '../lib/data';
 import { FIRST_YEAR } from '../lib/f1data';
-import { POINTS, sentWeekends, useGame } from '../lib/game';
+import { CHOICE_POINTS, POINTS, sentWeekends, useGame } from '../lib/game';
 import { HomeState, homeState } from '../lib/home';
 import { setOwner } from '../lib/owner';
 import type { SeasonEvent, SeasonStory } from '../lib/story';
@@ -139,7 +139,7 @@ function Game({ game: { year, moment } }: { game: NonNullable<HomeState['game']>
       </Typography>
       <Typography sx={{ color: colors.muted, fontSize: 17, mt: 1 }}>Guess the top three before each weekend, score points, and beat your friends over the whole season.</Typography>
       <Stack direction="row" spacing={{ xs: 2, md: 4 }} sx={{ mt: 2.5 }}>
-        {([[POINTS.exact, 'right driver, right place'], [POINTS.inTop3, 'right driver, wrong place'], [POINTS.call, 'each yes/no question']] as const).map(([n, what]) => (
+        {([[POINTS.exact, 'right driver, right place'], [POINTS.inTop3, 'right driver, wrong place'], [`${POINTS.call}–${CHOICE_POINTS.driver}`, 'each bonus question']] as const).map(([n, what]) => (
           <Box key={what} sx={{ flex: { xs: 1, md: '0 1 130px' } }}>
             <Typography sx={{ fontWeight: 900, fontSize: 30, lineHeight: 1 }}>{n}<Box component="span" sx={{ fontSize: 14, fontWeight: 700, ml: 0.5 }}>pts</Box></Typography>
             <Typography variant="body2" sx={{ color: colors.muted, lineHeight: 1.3, mt: 0.5 }}>{what}</Typography>

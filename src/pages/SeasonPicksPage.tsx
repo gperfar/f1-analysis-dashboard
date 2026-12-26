@@ -4,7 +4,7 @@
  * They open after the car launches and close with the first weekend's picks.
  */
 import { ReactNode, useEffect, useState } from 'react';
-import { Alert, Box, Button, Chip, Container, ListSubheader, MenuItem, Paper, Select, Stack, ToggleButton, ToggleButtonGroup, Typography } from '@mui/material';
+import { Alert, Box, Button, Chip, Container, MenuItem, Paper, Select, Stack, ToggleButton, ToggleButtonGroup, Typography } from '@mui/material';
 import SendPicks from '../components/SendPicks';
 import { ErrorBox, Loading } from '../components/ui';
 import { seasonPicksCloseAt } from '../lib/championship';
@@ -14,6 +14,7 @@ import { DRIVER_FIELDS, emptySeasonPicks, FIELDS, GRIDS, mySeasonPicks, PickFiel
 import type { SeasonStory } from '../lib/story';
 import { HowItWorksLink } from './HowItWorksPage';
 import { routeHref, useAsync } from '../hooks';
+import { byLastName } from '../lib/story';
 import { colors } from '../theme';
 
 const isDriver = (id: PickField) => (DRIVER_FIELDS as readonly string[]).includes(id);
@@ -122,10 +123,12 @@ function Picker({ season }: { season: SeasonStory }) {
                       <em>No pick</em>
                     </MenuItem>
                     {isDriver(f.id)
-                      ? teams.flatMap((t) => [
-                          <ListSubheader key={t} sx={{ lineHeight: '28px', bgcolor: colors.panelRaised }}>{t}</ListSubheader>,
-                          ...drivers.filter((d) => d.team === t).map((d) => <MenuItem key={d.code} value={d.code}>{d.name}</MenuItem>),
-                        ])
+                      ? [...drivers].sort(byLastName).map((d) => (
+                          <MenuItem key={d.code} value={d.code}>
+                            {d.name}
+                            <Typography component="span" variant="caption" sx={{ color: colors.muted, ml: 1 }}>{d.team}</Typography>
+                          </MenuItem>
+                        ))
                       : teams.map((t) => <MenuItem key={t} value={t}>{t}</MenuItem>)}
                   </Select>
                 )

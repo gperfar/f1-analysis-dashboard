@@ -248,7 +248,8 @@ function classification(session: Session, kind: SessionKind, grid: Map<number, n
     const isQuali = Array.isArray(r.duration);
     return {
       driver: r.driver_number,
-      position: r.position ?? null,
+      // the feed has had text in here ("RT")
+      position: typeof r.position === 'number' ? r.position : null,
       status,
       laps: r.number_of_laps ?? 0,
       time: isQuali ? null : round3(r.duration),
