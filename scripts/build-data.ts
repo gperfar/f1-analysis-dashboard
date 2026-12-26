@@ -268,7 +268,7 @@ async function main() {
   const request = process.env.GAME_EMAIL?.trim() ?? '';
   if (inbox) {
     try {
-      await publish('game_result', await runGameEmails({ out: OUT, request, friends: inbox.players.filter((p) => !p.stopped).map((p) => p.address) }));
+      await publish('game_result', await runGameEmails({ out: OUT, request, friends: inbox.players.filter((p) => !p.stopped) }));
     } catch {
       await publish('game_result', ['The game email failed.']); // no details, as above
     }

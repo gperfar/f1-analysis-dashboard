@@ -12,13 +12,15 @@
  *
  * See the welcome without sending, as of a date:
  *   npx tsx scripts/game-email.ts public/data 2027-04-20 --preview .email-preview
+ * Or one of the emails to everyone:
+ *   npx tsx scripts/game-email.ts public/data 2027-02-19 --email season-picks/2027
  */
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { SeasonStory } from '../src/lib/story';
 import { arePicksOpen, picksCloseAt, picksOpenAt, seasonPicksCloseAt } from '../src/lib/championship';
 import { withInbox } from '../src/lib/game';
-import { SEASON_PICKS_OPEN } from '../src/lib/seasonPicks';
+import { FIELDS, SEASON_CALL_POINTS, SEASON_CALLS, SEASON_MAX, SEASON_NEARLY, SEASON_PICKS_OPEN } from '../src/lib/seasonPicks';
 import { mailer, markSent, wasSent } from './email';
 
 export const SITE = process.env.SITE_URL ?? 'https://gperfar.github.io/f1-analysis-dashboard';
@@ -36,17 +38,19 @@ export interface Mail {
   html: string;
   text: string;
 }
-interface GameEmail {
-  /** When the owner's preview goes out by itself (and until when it's still worth sending). */
-  previewAt: string;
-  until: string;
-  /** The day it's meant for, shown in the preview. */
-  sendOn: string;
-  build: (season: SeasonStory, now: number) => Mail;
+/** Who a copy is for. */
+export interface Friend {
+  name: string;
+  address: string;
 }
-
-/** Every email that goes to all the players, by "name/year". */
-export const GAME_EMAILS: Record<string, GameEmail> = {};
+interface GameEmail {
+  /** When the owner's preview goes out by itself. */
+  previewAt: string;
+  /** Players can only get it between these: before, it would be wrong; after, too late to be of use. */
+  from: string;
+  until: string;
+  build: (season: SeasonStory, now: number, to: Recipient) => Mail;
+}
 
 /** Dates the calendar data doesn't have. */
 const LAUNCH = '2027-02-18';
@@ -55,15 +59,45 @@ const TESTING = '2027-02-24';
 /** The first weekend someone who joins now can still pick, or null once there's none left. */
 export const nextToPick = (season: SeasonStory, now: number) => season.events.find((e) => (picksCloseAt(e) ?? 0) > now) ?? null;
 
-export interface Welcome {
+export interface Recipient {
   /** Their nickname. */
   name: string;
   /** The picks inbox, carried by the links so the site knows where to send picks. */
   inbox: string;
 }
 
+const button = (b: { label: string; href: string }, main: boolean) => `<a href="${esc(b.href)}" style="display:inline-block;margin:0 8px 10px 0;padding:14px 20px;border-radius:8px;font-weight:800;font-size:16px;text-decoration:none;${main ? `background:${ACCENT};color:#ffffff;` : 'background:#24242b;color:#f2f2f5;border:1px solid #3a3a44;'}">${esc(b.label)}</a>`;
+const dateRows = (dates: [string, string][]) => dates.map(([d, what]) => `<tr><td width="96" style="padding:9px 0;border-top:1px solid #2a2a33;color:#9a9aa6;white-space:nowrap;vertical-align:top;">${d}</td><td style="padding:9px 0;border-top:1px solid #2a2a33;">${what}</td></tr>`).join('');
+
+/** The frame every game email shares: the red header with a big word and a few numbers, the rows, and why they get it. */
+function page({ subject, preheader, small, big, stats, rows }: { subject: string; preheader: string; small: string; big: string; stats: [number, string][]; rows: string }): string {
+  return `<!doctype html>
+<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="dark"><title>${esc(subject)}</title></head>
+<body style="margin:0;padding:0;background:#0d0d10;">
+<div style="display:none;max-height:0;overflow:hidden;">${esc(preheader)}</div>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#0d0d10;">
+<tr><td align="center" style="padding:24px 12px;">
+<table role="presentation" width="600" cellpadding="0" cellspacing="0" style="max-width:600px;width:100%;background:#16161b;border-radius:14px;overflow:hidden;font-family:'Titillium Web',Segoe UI,Helvetica,Arial,sans-serif;color:#f2f2f5;">
+  <tr><td style="background:${ACCENT};background-image:linear-gradient(170deg,${ACCENT} 0%,#8a0300 100%);padding:28px 28px 30px;color:#ffffff;">
+    <div style="font-size:13px;font-weight:800;letter-spacing:2px;">PREDICTIONS CHAMPIONSHIP</div>
+    <div style="font-size:32px;line-height:1;font-weight:700;font-style:italic;margin-top:26px;">${esc(small)}</div>
+    <div style="font-size:84px;line-height:.95;font-weight:900;letter-spacing:-2px;">${esc(big)}</div>
+    <table role="presentation" cellpadding="0" cellspacing="0" style="margin-top:26px;"><tr>
+      ${stats.map(([v, l]) => `<td style="padding-right:26px;color:#ffffff;"><div style="font-size:28px;font-weight:900;line-height:1;">${v}</div><div style="font-size:13px;">${l}</div></td>`).join('')}
+    </tr></table>
+  </td></tr>
+${rows}
+  <tr><td style="padding:18px 28px 24px;border-top:1px solid #24242b;font-size:12px;line-height:1.6;color:#7c7c88;">
+    You're getting this because ${esc(host() || 'a friend')} added you to the championship. Not for you? Reply "stop" and you won't get any more.
+  </td></tr>
+</table>
+</td></tr></table>
+</body></html>`;
+}
+const footerText = () => `You're getting this because ${host() || 'a friend'} added you to the championship. Reply "stop" and you won't get any more.`;
+
 /** The email someone gets when they're added: what the championship is, and what to do next at this point of the season. */
-export function welcomeEmail(season: SeasonStory, now: number, { name, inbox }: Welcome): Mail {
+export function welcomeEmail(season: SeasonStory, now: number, { name, inbox }: Recipient): Mail {
   const y = season.year;
   const event = nextToPick(season, now) ?? season.events[season.events.length - 1];
   const started = event !== season.events[0];
@@ -122,24 +156,9 @@ export function welcomeEmail(season: SeasonStory, now: number, { name, inbox }: 
         { label: `📅 See the ${y} calendar`, href: link('') },
       ];
   const extrasNote = started ? "Race results stay hidden on the site until you reveal them." : `The first button is full of ${y - 1} results. This email has none.`;
-  const button = (b: { label: string; href: string }, main: boolean) => `<a href="${esc(b.href)}" style="display:inline-block;margin:0 8px 10px 0;padding:14px 20px;border-radius:8px;font-weight:800;font-size:16px;text-decoration:none;${main ? `background:${ACCENT};color:#ffffff;` : 'background:#24242b;color:#f2f2f5;border:1px solid #3a3a44;'}">${esc(b.label)}</a>`;
 
-  const html = `<!doctype html>
-<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="dark"><title>${esc(subject)}</title></head>
-<body style="margin:0;padding:0;background:#0d0d10;">
-<div style="display:none;max-height:0;overflow:hidden;">${esc(next)}</div>
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#0d0d10;">
-<tr><td align="center" style="padding:24px 12px;">
-<table role="presentation" width="600" cellpadding="0" cellspacing="0" style="max-width:600px;width:100%;background:#16161b;border-radius:14px;overflow:hidden;font-family:'Titillium Web',Segoe UI,Helvetica,Arial,sans-serif;color:#f2f2f5;">
-  <tr><td style="background:${ACCENT};background-image:linear-gradient(170deg,${ACCENT} 0%,#8a0300 100%);padding:28px 28px 30px;color:#ffffff;">
-    <div style="font-size:13px;font-weight:800;letter-spacing:2px;">PREDICTIONS CHAMPIONSHIP</div>
-    <div style="font-size:32px;line-height:1;font-weight:700;font-style:italic;margin-top:26px;">welcome to</div>
-    <div style="font-size:84px;line-height:.95;font-weight:900;letter-spacing:-2px;">${y}</div>
-    <table role="presentation" cellpadding="0" cellspacing="0" style="margin-top:26px;"><tr>
-      ${([[days, days === 1 ? 'day to go' : 'days to go'], [left.length, `${left.length === 1 ? 'weekend' : 'weekends'}${started ? ' left' : ''}`], ...(sprints ? [[sprints, sprints === 1 ? 'sprint' : 'sprints']] : [])] as [number, string][]).map(([v, l]) => `<td style="padding-right:26px;color:#ffffff;"><div style="font-size:28px;font-weight:900;line-height:1;">${v}</div><div style="font-size:13px;">${l}</div></td>`).join('')}
-    </tr></table>
-  </td></tr>
-  <tr><td style="padding:24px 28px 4px;">
+  const stats: [number, string][] = [[days, days === 1 ? 'day to go' : 'days to go'], [left.length, `${left.length === 1 ? 'weekend' : 'weekends'}${started ? ' left' : ''}`], ...(sprints ? [[sprints, sprints === 1 ? 'sprint' : 'sprints'] as [number, string]] : [])];
+  const rows = `  <tr><td style="padding:24px 28px 4px;">
     <p style="font-size:18px;line-height:1.6;margin:0 0 18px;">${esc(intro)}</p>
     <table role="presentation" width="100%" cellpadding="0" cellspacing="0">
       ${how.map(([icon, title, body]) => `<tr><td width="40" style="vertical-align:top;font-size:22px;padding:0 0 16px;">${icon}</td><td style="padding:0 0 16px;"><div style="font-size:16px;font-weight:800;">${title}</div><div style="font-size:15px;line-height:1.55;color:#c9c9d1;">${body}</div></td></tr>`).join('')}
@@ -148,7 +167,7 @@ export function welcomeEmail(season: SeasonStory, now: number, { name, inbox }: 
   <tr><td style="padding:4px 28px 20px;">
     <div style="font-size:13px;color:#9a9aa6;text-transform:uppercase;letter-spacing:1px;margin-bottom:6px;">Save the dates</div>
     <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="font-size:15px;">
-      ${dates.map(([d, what]) => `<tr><td width="96" style="padding:9px 0;border-top:1px solid #2a2a33;color:#9a9aa6;white-space:nowrap;vertical-align:top;">${d}</td><td style="padding:9px 0;border-top:1px solid #2a2a33;">${what}</td></tr>`).join('')}
+      ${dateRows(dates)}
     </table>
   </td></tr>
   <tr><td style="padding:0 28px 12px;">
@@ -161,13 +180,8 @@ export function welcomeEmail(season: SeasonStory, now: number, { name, inbox }: 
     <p style="font-size:15px;line-height:1.6;margin:0 0 14px;">${started ? 'Who are you up against?' : 'Need to warm up first?'}</p>
     ${extras.map((b, i) => button(b, !i && !todo.length)).join('')}
     <p style="font-size:13px;line-height:1.6;color:#9a9aa6;margin:6px 0 0;">${extrasNote}</p>
-  </td></tr>
-  <tr><td style="padding:18px 28px 24px;border-top:1px solid #24242b;font-size:12px;line-height:1.6;color:#7c7c88;">
-    You're getting this because ${esc(host() || 'a friend')} added you to the championship. Not for you? Reply "stop" and you won't get any more.
-  </td></tr>
-</table>
-</td></tr></table>
-</body></html>`;
+  </td></tr>`;
+  const html = page({ subject, preheader: next, small: 'welcome to', big: String(y), stats, rows });
 
   const plain = (s: string) => s.replace(/<[^>]+>/g, '');
   const text = [
@@ -187,10 +201,105 @@ export function welcomeEmail(season: SeasonStory, now: number, { name, inbox }: 
     ...extras.map((b) => `${b.label}: ${b.href}`),
     extrasNote,
     '',
-    `You're getting this because ${host() || 'a friend'} added you to the championship. Reply "stop" and you won't get any more.`,
+    footerText(),
   ].join('\n');
   return { subject, html, text };
 }
+
+/** The day season picks open: what there is to call, when it closes, and the button. Safe for anyone avoiding last season's results. */
+export function seasonPicksOpenEmail(season: SeasonStory, now: number, { name, inbox }: Recipient): Mail {
+  const y = season.year;
+  const first = season.events[0];
+  const short = first.name.replace(' Grand Prix', '');
+  const closes = seasonPicksCloseAt(season)!;
+  const lightsOut = Date.parse(first.sessions.find((s) => s.code === 'R')!.dateStart);
+  const lastRace = Date.parse(season.events[season.events.length - 1].sessions.find((s) => s.code === 'R')!.dateStart);
+  const days = Math.floor(closes / DAY) - Math.floor(now / DAY); // calendar days
+  const closeDay = new Date(closes).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' }).replace(',', '');
+  const closeTime = `${new Date(closes).toISOString().slice(11, 16)} UTC`;
+  const month = new Date(lastRace).toLocaleDateString('en-GB', { month: 'long', timeZone: 'UTC' });
+  const link = (path: string) => withInbox(`${SITE}/#/${y}${path}`, inbox);
+  const main = { label: '🔮 Make your season picks', href: link('/season-picks') };
+  const rules = link('/how-it-works');
+
+  const subject = `🔮 Season picks are open: who wins it all in ${y}?`;
+  const preheader = `Call the champions before anyone has raced. You have until ${closeDay}.`;
+  const intro = `${name}, it's time to call the whole season before anyone has raced. Get it right and you can boast about it well into ${y + 1}. Get it wrong and the others will remind you.`;
+  const calls: [string, string][] = [
+    ...FIELDS.map((f): [string, string] => [f.label, `${f.points} pts`]),
+    [`${SEASON_CALLS.length} yes-or-no questions, like "${SEASON_CALLS[0].question}"`, `${SEASON_CALL_POINTS} pts each`],
+  ];
+  const notes: [string, string, string][] = [
+    ['🔄', 'Change your mind for free', `Send picks today and send them again after testing if you like. The last email before they close is the one that counts.`],
+    ['🤫', "Nobody sees yours early", "Everyone's picks appear on the championship page once they close, so there's nobody to copy."],
+    ['💰', `Paid out in ${month}`, 'The points land after the last race, so the table can still turn upside down at the very end.'],
+  ];
+  const dates = (
+    [
+      [Date.parse(TESTING), 'Testing starts in Bahrain'],
+      [picksOpenAt(first)!, `${esc(short)} weekend picks open`],
+      [closes, `<b>Season picks close</b> at ${closeTime}, with the ${esc(short)} ones`],
+      [lightsOut, `Lights out: ${esc(first.name)}`],
+    ] as [number, string][]
+  )
+    .filter(([t]) => t > now)
+    .map(([t, what]): [string, string] => [day(t), what]);
+
+  const rows = `  <tr><td style="padding:24px 28px 4px;">
+    <p style="font-size:18px;line-height:1.6;margin:0 0 18px;">${esc(intro)}</p>
+    ${button(main, true)}
+    <p style="font-size:14px;line-height:1.6;color:#9a9aa6;margin:0 0 20px;">It takes about three minutes. Picks close on <b style="color:#f2f2f5;">${closeDay}</b>.</p>
+  </td></tr>
+  <tr><td style="padding:0 28px 20px;">
+    <div style="font-size:13px;color:#9a9aa6;text-transform:uppercase;letter-spacing:1px;margin-bottom:6px;">What you're calling</div>
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="font-size:15px;line-height:1.45;">
+      ${calls.map(([what, points]) => `<tr><td style="padding:9px 0;border-top:1px solid #2a2a33;">${esc(what)}</td><td align="right" style="padding:9px 0 9px 14px;border-top:1px solid #2a2a33;white-space:nowrap;vertical-align:top;font-weight:800;">${points}</td></tr>`).join('')}
+    </table>
+    <p style="font-size:14px;line-height:1.6;color:#9a9aa6;margin:8px 0 0;">For 2nd and 3rd, a driver who makes the top three in another place still earns you ${SEASON_NEARLY}.</p>
+  </td></tr>
+  <tr><td style="padding:0 28px 4px;">
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0">
+      ${notes.map(([icon, title, body]) => `<tr><td width="40" style="vertical-align:top;font-size:22px;padding:0 0 16px;">${icon}</td><td style="padding:0 0 16px;"><div style="font-size:16px;font-weight:800;">${title}</div><div style="font-size:15px;line-height:1.55;color:#c9c9d1;">${body}</div></td></tr>`).join('')}
+    </table>
+  </td></tr>
+  <tr><td style="padding:4px 28px 20px;">
+    <div style="font-size:13px;color:#9a9aa6;text-transform:uppercase;letter-spacing:1px;margin-bottom:6px;">Coming up</div>
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="font-size:15px;">
+      ${dateRows(dates)}
+    </table>
+  </td></tr>
+  <tr><td style="padding:0 28px 22px;">
+    ${button(main, true)}
+    <div style="font-size:15px;margin-top:4px;"><a href="${esc(rules)}" style="color:#ff6b60;font-weight:800;text-decoration:none;">📖 How it works: rules, points and questions →</a></div>
+  </td></tr>`;
+  const html = page({ subject, preheader, small: 'who wins', big: `${y}?`, stats: [[days, days === 1 ? 'day to pick' : 'days to pick'], [FIELDS.length + SEASON_CALLS.length, 'questions'], [SEASON_MAX, 'points to win']], rows });
+  const text = [
+    intro,
+    '',
+    `${main.label}: ${main.href}`,
+    `It takes about three minutes. Picks close on ${closeDay} at ${closeTime}.`,
+    '',
+    "What you're calling:",
+    ...calls.map(([what, points]) => `- ${what}: ${points}`),
+    `For 2nd and 3rd, a driver who makes the top three in another place still earns you ${SEASON_NEARLY}.`,
+    '',
+    ...notes.map(([, title, body]) => `- ${title}: ${body}`),
+    '',
+    'Coming up:',
+    ...dates.map(([d, what]) => `- ${d}: ${what.replace(/<[^>]+>/g, '')}`),
+    '',
+    `How it works: ${rules}`,
+    '',
+    footerText(),
+  ].join('\n');
+  return { subject, html, text };
+}
+
+/** Every email that goes to all the players, by "name/year". */
+export const GAME_EMAILS: Record<string, GameEmail> = {
+  // stops being sent once the last call is due
+  'season-picks/2027': { previewAt: SEASON_PICKS_OPEN[2027], from: SEASON_PICKS_OPEN[2027], until: '2027-03-10T00:00:00Z', build: seasonPicksOpenEmail },
+};
 
 // -- sending -----------------------------------------------------------------------------
 
@@ -220,17 +329,20 @@ export async function deliver(mail: Mail, to: string[], box: ReturnType<typeof m
 }
 
 /** The owner's copy: the same email under a bar saying who it would go to, with the approve button. */
-export function ownerPreview(id: string, mail: Mail, friends: number): Mail {
+export function ownerPreview(id: string, mail: Mail, friends: number, now: number): Mail {
   const approve = issueUrl(`SEND: ${id}`, 'Press "Create" to send this email to everyone in the championship. It can only be sent once.');
-  const on = day(GAME_EMAILS[id].sendOn);
-  const status = friends
-    ? `It goes to ${friends} friend${friends === 1 ? '' : 's'} as soon as you approve it. Planned for ${on}.`
-    : "Nobody has joined yet, so there's no one to send it to.";
-  const bar = `<b>Preview, only for you.</b> ${status}${friends ? `<br>${barButton('✅ Send it to my friends', approve)}` : ''}`;
+  const early = now < Date.parse(GAME_EMAILS[id].from);
+  const ready = friends > 0 && !early;
+  const status = early
+    ? `This is how it will look on ${day(GAME_EMAILS[id].from)}. You'll get it again that day, with a button to send it.`
+    : friends
+      ? `It goes to ${friends === 1 ? 'the 1 player' : `all ${friends} players`} as soon as you approve it, each with their own nickname.`
+      : "Nobody has joined yet, so there's no one to send it to.";
+  const bar = `<b>Preview, only for you.</b> ${status}${ready ? `<br>${barButton('✅ Send it to everyone', approve)}` : ''}`;
   return {
     subject: `[Preview] ${mail.subject}`,
     html: withBar(mail, bar),
-    text: `PREVIEW, only for you. ${status}${friends ? `\nSend it to my friends: ${approve}` : ''}\n\n${mail.text}`,
+    text: `PREVIEW, only for you. ${status}${ready ? `\nSend it to everyone: ${approve}` : ''}\n\n${mail.text}`,
   };
 }
 
@@ -241,8 +353,8 @@ export interface GameEmailRun {
   now?: number;
   /** For tests. */
   post?: ReturnType<typeof mailer>;
-  /** Players' addresses. */
-  friends: string[];
+  /** The players who get emails. */
+  friends: Friend[];
 }
 
 /** Send what was asked for, or the owner's preview of whatever is due. Returns a line to report (never an address). */
@@ -261,6 +373,10 @@ export async function runGameEmails({ out, request = '', now = Date.now(), post,
       report.push(`Nothing was sent: nobody has joined yet.`);
       continue;
     }
+    if (mode === 'send' && (now < Date.parse(def.from) || now >= Date.parse(def.until))) {
+      report.push(now < Date.parse(def.from) ? `Nothing was sent: ${id} can go out from ${day(def.from)}. Approve it again then.` : `Nothing was sent: it's too late for ${id}.`);
+      continue;
+    }
     let season: SeasonStory;
     try {
       season = JSON.parse(await readFile(join(out, id.split('/')[1], 'season.json'), 'utf8'));
@@ -269,15 +385,17 @@ export async function runGameEmails({ out, request = '', now = Date.now(), post,
       continue;
     }
     const box = post ?? mailer();
-    const mail = def.build(season, now);
     if (mode === 'preview') {
-      const ok = await deliver(ownerPreview(id, mail, friends.length), box.to, box);
+      // seen before its day, it shows what that day's will say
+      const mail = def.build(season, Math.max(now, Date.parse(def.from)), { name: host() || 'Martín', inbox: box.user });
+      const ok = await deliver(ownerPreview(id, mail, friends.length, now), box.to, box);
       if (ok && !asked) await markSent(out, `game-preview/${id}`); // one asked for by hand doesn't replace the scheduled one
       report.push(ok ? `Preview of ${id} sent to the owner.` : `The preview of ${id} couldn't be sent.`);
     } else {
-      const ok = await deliver(mail, friends, box);
+      let ok = 0;
+      for (const f of friends) ok += await deliver(def.build(season, now, { name: f.name, inbox: box.user }), [f.address], box);
       if (ok) await markSent(out, `game/${id}`);
-      report.push(`${id} sent to ${ok} of ${friends.length} friends.`);
+      report.push(`${id} sent to ${ok} of ${friends.length} players.`);
     }
   }
   if (asked && !report.length) report.push(`Nothing was sent: there's no email called ${asked[2]}.`);
@@ -289,9 +407,11 @@ if (process.argv[1]?.endsWith('game-email.ts')) {
   const at = process.argv.indexOf('--preview');
   const dir = at > 0 ? process.argv[at + 1] ?? '.email-preview' : '.email-preview';
   const season = JSON.parse(await readFile(join(out, '2027', 'season.json'), 'utf8')) as SeasonStory;
-  const mail = welcomeEmail(season, Date.parse(`${date}T12:00:00Z`), { name: 'Martín', inbox: 'game@example.test' });
+  const id = process.argv.includes('--email') ? process.argv[process.argv.indexOf('--email') + 1] : '';
+  const mail = (id ? GAME_EMAILS[id].build : welcomeEmail)(season, Date.parse(`${date}T12:00:00Z`), { name: 'Martín', inbox: 'game@example.test' });
+  const file = `${id ? id.split('/')[0] : 'welcome'}-${date}`;
   await mkdir(dir, { recursive: true });
-  await writeFile(join(dir, `welcome-${date}.html`), mail.html);
-  await writeFile(join(dir, `welcome-${date}.txt`), `Subject: ${mail.subject}\n\n${mail.text}`);
-  console.log(`Subject: ${mail.subject}\nWrote ${dir}/welcome-${date}.html`);
+  await writeFile(join(dir, `${file}.html`), mail.html);
+  await writeFile(join(dir, `${file}.txt`), `Subject: ${mail.subject}\n\n${mail.text}`);
+  console.log(`Subject: ${mail.subject}\nWrote ${dir}/${file}.html`);
 }
