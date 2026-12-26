@@ -80,11 +80,11 @@ export interface Recipient {
   field?: { sent: number; of: number };
 }
 
-const button = (b: { label: string; href: string }, main: boolean) => `<a href="${esc(b.href)}" style="display:inline-block;margin:0 8px 10px 0;padding:14px 20px;border-radius:8px;font-weight:800;font-size:16px;text-decoration:none;${main ? `background:${ACCENT};color:#ffffff;` : 'background:#24242b;color:#f2f2f5;border:1px solid #3a3a44;'}">${esc(b.label)}</a>`;
+export const button = (b: { label: string; href: string }, main: boolean) => `<a href="${esc(b.href)}" style="display:inline-block;margin:0 8px 10px 0;padding:14px 20px;border-radius:8px;font-weight:800;font-size:16px;text-decoration:none;${main ? `background:${ACCENT};color:#ffffff;` : 'background:#24242b;color:#f2f2f5;border:1px solid #3a3a44;'}">${esc(b.label)}</a>`;
 const dateRows = (dates: [string, string][]) => dates.map(([d, what]) => `<tr><td width="96" style="padding:9px 0;border-top:1px solid #2a2a33;color:#9a9aa6;white-space:nowrap;vertical-align:top;">${d}</td><td style="padding:9px 0;border-top:1px solid #2a2a33;">${what}</td></tr>`).join('');
 
 /** The frame every game email shares: the red header with a big word and a few numbers, the rows, and why they get it. */
-function page({ subject, preheader, small, big, stats, rows }: { subject: string; preheader: string; small: string; big: string; stats: [number | string, string][]; rows: string }): string {
+export function page({ subject, preheader, small, big, stats, rows }: { subject: string; preheader: string; small: string; big: string; stats: [number | string, string][]; rows: string }): string {
   return `<!doctype html>
 <html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="dark"><title>${esc(subject)}</title></head>
 <body style="margin:0;padding:0;background:#0d0d10;">
@@ -108,7 +108,7 @@ ${rows}
 </td></tr></table>
 </body></html>`;
 }
-const footerText = () => `You're getting this because ${host() || 'a friend'} added you to the championship. Reply "stop" and you won't get any more.`;
+export const footerText = () => `You're getting this because ${host() || 'a friend'} added you to the championship. Reply "stop" and you won't get any more.`;
 
 /** The email someone gets when they're added: what the championship is, and what to do next at this point of the season. */
 export function welcomeEmail(season: SeasonStory, now: number, { name, inbox }: Recipient): Mail {
@@ -318,7 +318,7 @@ interface PickTask {
   href: string;
 }
 /** The two things to send before the first weekend. */
-function pickTasks(season: SeasonStory, inbox: string, sent: Sent): PickTask[] {
+export function pickTasks(season: SeasonStory, inbox: string, sent: Sent): PickTask[] {
   const first = season.events[0];
   const short = first.name.replace(' Grand Prix', '');
   const link = (path: string) => withInbox(`${SITE}/#/${season.year}${path}`, inbox);
@@ -328,7 +328,7 @@ function pickTasks(season: SeasonStory, inbox: string, sent: Sent): PickTask[] {
   ];
 }
 const sentOn = (t: number) => new Date(t).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', timeZone: 'UTC' });
-const taskBox = (t: PickTask) => `<div style="background:#1d1d24;border-radius:10px;padding:16px 18px 8px;margin-bottom:12px;">
+export const taskBox = (t: PickTask) => `<div style="background:#1d1d24;border-radius:10px;padding:16px 18px 8px;margin-bottom:12px;">
       <div style="font-size:17px;font-weight:800;">${esc(t.title)}</div>
       <div style="font-size:14px;font-weight:800;margin-top:4px;color:${t.at == null ? '#ffd12e' : '#5fd38a'};">${t.at == null ? 'Not sent yet' : `✓ Sent on ${sentOn(t.at)}`}</div>
       <div style="font-size:15px;line-height:1.55;color:#c9c9d1;margin:4px 0 12px;">${esc(t.about)}</div>

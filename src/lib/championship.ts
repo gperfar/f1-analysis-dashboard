@@ -86,7 +86,7 @@ export function cleanName(raw: string): string {
 }
 
 /** Only what the picks page could have produced: three different drivers, and yes/no to this session's questions. */
-function cleanPicks(raw: unknown, year: number, round: number, code: string, at: string, teams: Set<string>): Picks | null {
+export function cleanPicks(raw: unknown, year: number, round: number, code: string, at: string, teams: Set<string>): Picks | null {
   if (!raw || typeof raw !== 'object') return null;
   const { top, calls, choices } = raw as Partial<Picks>;
   const seen = new Set<number>();

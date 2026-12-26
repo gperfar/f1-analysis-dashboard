@@ -29,6 +29,7 @@ import { aiAllowed, loadRequests } from './ai-requests';
 import { writeWrapped } from './wrapped';
 import { sendWrappedEmail } from './wrapped-email';
 import { runGameEmails } from './game-email';
+import { confirmPicks } from './confirm-picks';
 import { loadGameInbox, updateChampionship } from './picks-inbox';
 import { runPlayers } from './players';
 import { EMAIL_CODES, EMAIL_WINDOW_MS, emailConfigured, sendSessionEmails } from './email';
@@ -261,6 +262,16 @@ async function main() {
       }
     } catch (e) {
       console.warn(`✗ emails: ${(e as Error).message}`);
+    }
+  }
+
+  // "Got your picks": to whoever sent some since the last run
+  if (inbox && emailConfigured()) {
+    try {
+      const confirmed = await confirmPicks({ out: OUT, received: inbox.received, players: inbox.players.filter((p) => !p.stopped) });
+      if (confirmed) console.log(`• game: confirmed picks to ${confirmed} player${confirmed === 1 ? '' : 's'}`);
+    } catch {
+      console.warn('✗ game: confirming picks failed'); // no details, as above
     }
   }
 
