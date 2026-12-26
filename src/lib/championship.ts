@@ -112,6 +112,8 @@ interface BuildInput {
   /** Every picks email found, any season, any order. */
   received: ReceivedEntry[];
   receivedSeason?: ReceivedSeasonEntry[];
+  /** Who's in the championship: address to nickname. Picks from anyone else are left out. */
+  players?: Map<string, string>;
   /** Codes of drivers who won a Grand Prix before this season. */
   pastWinners?: string[];
   /** The last published file: its picks stay if their email is gone or the inbox can't be read. */
@@ -120,15 +122,16 @@ interface BuildInput {
   now?: number;
 }
 
-export async function buildChampionship({ season, received, receivedSeason = [], pastWinners = [], previous, story, now = Date.now() }: BuildInput): Promise<{ data: ChampionshipData; late: number; waiting: number }> {
+export async function buildChampionship({ season, received, receivedSeason = [], players, pastWinners = [], previous, story, now = Date.now() }: BuildInput): Promise<{ data: ChampionshipData; late: number; waiting: number }> {
   const { year } = season;
-  const mails = received.filter((r) => r.entry.w.startsWith(`${year}/`)).sort((a, b) => a.receivedAt - b.receivedAt);
+  const isIn = (r: { from: string }) => !players || players.has(r.from);
+  const mails = received.filter((r) => isIn(r) && r.entry.w.startsWith(`${year}/`)).sort((a, b) => a.receivedAt - b.receivedAt);
 
-  const seasonMails = receivedSeason.filter((r) => r.seasonEntry.y === year).sort((a, b) => a.receivedAt - b.receivedAt);
+  const seasonMails = receivedSeason.filter((r) => isIn(r) && r.seasonEntry.y === year).sort((a, b) => a.receivedAt - b.receivedAt);
 
-  // One player per address, under the first nickname they used this season.
-  const nameOf = new Map<string, string>();
-  const taken = new Set<string>();
+  // One player per address, under the nickname they joined with (or, without a list, the first one they used).
+  const nameOf = new Map<string, string>(players ?? []);
+  const taken = new Set<string>([...nameOf.values()].map((n) => n.toLowerCase()));
   const named = [...mails.map((m) => ({ ...m, n: m.entry.n })), ...seasonMails.map((m) => ({ ...m, n: m.seasonEntry.n }))].sort((a, b) => a.receivedAt - b.receivedAt);
   for (const m of named) {
     if (nameOf.has(m.from)) continue;

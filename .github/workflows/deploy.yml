@@ -21,10 +21,13 @@ on:
         description: 'Send an email again: a session (2026/22/R) or a season Wrapped (2025/wrapped)'
         default: ''
       game_email:
-        description: 'Championship email: "preview welcome/2027" (only to you) or "send welcome/2027" (to everyone in GAME_TO)'
+        description: 'Championship: "players list" (emails you who is in, and the invite link)'
         default: ''
-  # Championship emails go out when the owner opens an issue titled
-  # "SEND: welcome/2027" (the button in the preview email).
+  # Emails to everyone in the championship go out when the owner opens an issue
+  # titled "SEND: name/2027" (the button in the preview email). "PLAYERS: add",
+  # "PLAYERS: remove" and "PLAYERS: list" work the same way (scripts/players.ts).
+  # GitHub keeps only one run waiting, so approving several people in a row
+  # drops runs: every run therefore handles all the owner's open PLAYERS issues.
   # AI text is only written on request. The owner asks by opening an issue
   # titled "AI: 2026/22/R" (the site's "Get the AI magic" button), or by
   # commenting "yes" on the "AI weekend: ..." reminder issue (the reminder
@@ -52,12 +55,14 @@ jobs:
   request:
     if: >-
       github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' ||
-      (github.event_name == 'issues' && github.event.issue.user.login == github.repository_owner && (startsWith(github.event.issue.title, 'AI') || startsWith(github.event.issue.title, 'SEND: '))) ||
+      (github.event_name == 'issues' && github.event.issue.user.login == github.repository_owner && (startsWith(github.event.issue.title, 'AI') || startsWith(github.event.issue.title, 'SEND: ') || startsWith(github.event.issue.title, 'PLAYERS: '))) ||
       (github.event_name == 'issue_comment' && github.event.comment.user.login == github.repository_owner && startsWith(github.event.issue.title, 'AI weekend'))
     runs-on: ubuntu-latest
     outputs:
       spec: ${{ steps.parse.outputs.spec }}
       game: ${{ steps.parse.outputs.game }}
+      players: ${{ steps.parse.outputs.players }}
+      player_issues: ${{ steps.parse.outputs.player_issues }}
       proceed: ${{ steps.parse.outputs.proceed }}
     steps:
       - id: parse
@@ -67,6 +72,8 @@ jobs:
           BODY: ${{ github.event.comment.body }}
           INPUT: ${{ inputs.ai_request }}
           GAME_INPUT: ${{ inputs.game_email }}
+          GH_TOKEN: ${{ github.token }}
+          OWNER: ${{ github.repository_owner }}
         run: |
           spec=""
           game=""
@@ -81,10 +88,18 @@ jobs:
             workflow_dispatch) spec="$INPUT"; game="$GAME_INPUT" ;;
           esac
           printf '%s' "$spec" | grep -qE '^[0-9]{4}/[0-9]{1,2}(/[A-Za-z0-9]{1,3})?$' || spec=""
+          players=""
+          if [ "$game" = "players list" ]; then players="list"; fi
           printf '%s' "$game" | grep -qxE '(send|preview) [a-z-]+/[0-9]{4}' || game=""
+          # the owner's open PLAYERS issues, oldest first, as "12 add 0123456789ab"
+          open=$(gh api "repos/$GITHUB_REPOSITORY/issues?state=open&creator=$OWNER&direction=asc&per_page=100" --jq '.[] | "\(.number) \(.title)"' | grep -xE '[0-9]+ PLAYERS: (list|(add|remove) [0-9a-f]{12})' | sed 's/ PLAYERS: / /' || true)
+          player_issues=$(printf '%s\n' "$open" | cut -d' ' -f1 | xargs)
+          players=$(printf '%s\n%s\n' "$players" "$(printf '%s\n' "$open" | cut -s -d' ' -f2-)" | awk 'NF && !seen[$0]++' | paste -sd, -)
           proceed=true
-          if { [ "$EVENT" = issues ] || [ "$EVENT" = issue_comment ]; } && [ -z "$spec$game" ]; then proceed=false; fi
+          if { [ "$EVENT" = issues ] || [ "$EVENT" = issue_comment ]; } && [ -z "$spec$game$players" ]; then proceed=false; fi
           echo "game=$game" >> "$GITHUB_OUTPUT"
+          echo "players=$players" >> "$GITHUB_OUTPUT"
+          echo "player_issues=$player_issues" >> "$GITHUB_OUTPUT"
           echo "spec=$spec" >> "$GITHUB_OUTPUT"
           echo "proceed=$proceed" >> "$GITHUB_OUTPUT"
           echo "AI request: ${spec:-none}"
@@ -96,6 +111,7 @@ jobs:
     timeout-minutes: 90
     outputs:
       game_result: ${{ steps.data.outputs.game_result }}
+      players_result: ${{ steps.data.outputs.players_result }}
     steps:
       - uses: actions/checkout@v4
 
@@ -138,10 +154,10 @@ jobs:
           GMAIL_USER: ${{ secrets.GMAIL_USER }}
           GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
           EMAIL_TO: ${{ secrets.EMAIL_TO }}
-          # Optional: the friends in the predictions championship (see scripts/game-email.ts).
-          GAME_TO: ${{ secrets.GAME_TO }}
+          # Optional: who invites friends to the predictions championship (see scripts/game-email.ts).
           GAME_HOST: ${{ secrets.GAME_HOST }}
           GAME_EMAIL: ${{ needs.request.outputs.game }}
+          PLAYERS: ${{ needs.request.outputs.players }}
           RESEND_EMAIL: ${{ inputs.resend_email }}
           # Optional: lets the build find highlight videos of older sessions.
           YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
@@ -185,7 +201,7 @@ jobs:
   # Answer the request issue once the site is live.
   reply:
     needs: [request, build, deploy]
-    if: github.event_name == 'issues' || github.event_name == 'issue_comment'
+    if: github.event_name == 'issues' || github.event_name == 'issue_comment' || needs.request.outputs.player_issues != ''
     runs-on: ubuntu-latest
     steps:
       - env:
@@ -193,9 +209,16 @@ jobs:
           SPEC: ${{ needs.request.outputs.spec }}
           GAME: ${{ needs.request.outputs.game }}
           GAME_RESULT: ${{ needs.build.outputs.game_result }}
+          PLAYER_ISSUES: ${{ needs.request.outputs.player_issues }}
+          PLAYERS_RESULT: ${{ needs.build.outputs.players_result }}
           ISSUE: ${{ github.event.issue.number }}
           SITE: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}
         run: |
+          for n in $PLAYER_ISSUES; do
+            gh issue comment "$n" --repo "$GITHUB_REPOSITORY" --body "${PLAYERS_RESULT:-Nothing was done: email is not set up.}"
+            gh issue close "$n" --repo "$GITHUB_REPOSITORY"
+          done
+          if [ -z "$GAME$SPEC" ] || [ -z "$ISSUE" ]; then exit 0; fi
           if [ -n "$GAME" ]; then
             gh issue comment "$ISSUE" --repo "$GITHUB_REPOSITORY" --body "${GAME_RESULT:-Nothing was sent: email is not set up.}"
             gh issue close "$ISSUE" --repo "$GITHUB_REPOSITORY"

@@ -6,11 +6,14 @@
  */
 import { useEffect, useState } from 'react';
 import { Box, Button, ButtonBase, Chip, Container, Link, Paper, Stack, ToggleButton, ToggleButtonGroup, Typography } from '@mui/material';
+import GameActions from '../components/GameActions';
+import InviteFriends from '../components/InviteFriends';
 import PickRows from '../components/PickRows';
 import Plot from '../components/Plot';
 import { ErrorBox, Loading, Panel } from '../components/ui';
 import { loadChampionship, loadSeason } from '../lib/data';
 import { ChampionshipData, seasonPayout, standingsHistory, WeekendStanding } from '../lib/championship';
+import { homeState } from '../lib/home';
 import { isHidden, useSpoilers } from '../lib/spoilers';
 import { callsForSession, choicesForSession, isLeagueMe, leaguePlayer, setLeaguePlayer, useGame } from '../lib/game';
 import { DRIVER_FIELDS, GRIDS, SeasonOutcome, seasonOutcome, scoreSeason, SEASON_MAX, SeasonScoreItem } from '../lib/seasonPicks';
@@ -54,13 +57,15 @@ function League({ season, data, player }: { season: SeasonStory; data: Champions
       <Button href={routeHref({ page: 'season', year: season.year })} size="small" sx={{ ml: -1 }}>
         ← {season.year} season
       </Button>
-      {GRIDS[season.year] && (
-        <Button href={routeHref({ page: 'how-it-works', year: season.year })} size="small">
-          How it works
-        </Button>
-      )}
     </Stack>
   );
+  const game = homeState([season]).game;
+  const actions = game && (
+    <Paper sx={{ mt: 2.5, mb: 3, px: { xs: 2, md: 2.5 }, pb: { xs: 2, md: 2.5 }, pt: 0.01 }}>
+      <GameActions game={game} onStandings />
+    </Paper>
+  );
+  const invite = game && <InviteFriends />;
   if (!history.length && data?.season) {
     // season picks are in, but no weekend has been scored (or revealed) yet
     const names = data.season.entries.map((e) => e.player).sort((a, b) => a.localeCompare(b));
@@ -72,7 +77,9 @@ function League({ season, data, player }: { season: SeasonStory; data: Champions
         {back}
         <Typography variant="h4" sx={{ fontWeight: 800 }}>🏆 Predictions championship {season.year}</Typography>
         <Typography sx={{ color: colors.muted, fontSize: 18, mt: 1, mb: 3, maxWidth: 820 }}>The season picks are in. The table starts once the first weekend is scored and revealed.</Typography>
+        {actions}
         <SeasonPicksTable data={data} outcome={outcome} colorOf={colorOf} isMe={isMe} year={season.year} />
+        {invite}
       </Box>
     );
   }
@@ -84,8 +91,10 @@ function League({ season, data, player }: { season: SeasonStory; data: Champions
         <Typography sx={{ color: colors.muted, mt: 1, maxWidth: 640 }}>
           {data?.weekends.length
             ? 'The weekends played so far are still hidden by No Spoilers. Reveal them to see the table.'
-            : 'No picks have been scored yet. Make your picks before a weekend starts and email them in: the table appears here once that weekend\'s picks close.'}
+            : 'The standings start here once the first weekend is scored.'}
         </Typography>
+        {actions}
+        {invite}
       </Box>
     );
   }
@@ -109,6 +118,7 @@ function League({ season, data, player }: { season: SeasonStory; data: Champions
             ? `${first.player} leads on ${first.total} points, ${first.total - second.total} ahead of ${second.player}.`
             : `${first.player} has ${first.total} points.`}
       </Typography>
+      {actions}
       {history.some((h) => h.partial) || data!.weekends.length > history.length ? (
         <Paper sx={{ mt: 2, p: 1.5, px: 2, borderLeft: `4px solid ${colors.accent}` }}>
           <Typography variant="body2">
@@ -133,6 +143,7 @@ function League({ season, data, player }: { season: SeasonStory; data: Champions
       <Box sx={{ mt: 3 }}>
         <Weekends history={history} colorOf={colorOf} isMe={isMe} year={season.year} />
       </Box>
+      {invite}
     </Box>
   );
 }

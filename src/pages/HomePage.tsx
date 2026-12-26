@@ -4,13 +4,13 @@
  * time. (#/owner turns on owner mode on the way in; #/latest skips to the
  * most recent session.)
  */
-import { ReactNode, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Box, Button, Card, CardActionArea, Container, Paper, Stack, Typography } from '@mui/material';
+import GameActions from '../components/GameActions';
 import { ErrorBox, Loading } from '../components/ui';
-import { picksCloseAt } from '../lib/championship';
 import { loadSeason } from '../lib/data';
 import { FIRST_YEAR } from '../lib/f1data';
-import { CHOICE_POINTS, POINTS, sentWeekends, useGame } from '../lib/game';
+import { CHOICE_POINTS, POINTS, useGame } from '../lib/game';
 import { HomeState, homeState } from '../lib/home';
 import { setOwner } from '../lib/owner';
 import type { SeasonEvent, SeasonStory } from '../lib/story';
@@ -19,7 +19,6 @@ import { routeHref, useAsync } from '../hooks';
 import { colors } from '../theme';
 
 const DAY = 24 * 3600_000;
-const date = (t: number) => new Date(t).toLocaleDateString(undefined, { day: 'numeric', month: 'long' });
 const dateTime = (t: number) => new Date(t).toLocaleString(undefined, { weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' });
 
 /** This season and the last, plus the next one's calendar once this one is over. */
@@ -105,37 +104,11 @@ function Next({ next, now }: { next: NonNullable<HomeState['next']>; now: number
   );
 }
 
-function Game({ game: { year, moment } }: { game: NonNullable<HomeState['game']> }) {
-  const sent = sentWeekends();
-  const rules = routeHref({ page: 'how-it-works', year });
-  const table = routeHref({ page: 'league', year });
-  const weekendButton = (e: SeasonEvent) => ({ label: `${sent[`${year}/${e.round}`] ? 'Change' : 'Make'} your ${e.name.replace(' Grand Prix', ' GP')} picks`, href: routeHref({ page: 'picks', year, round: e.round }) });
-
-  let status: ReactNode;
-  let main: { label: string; href: string };
-  const others: { label: string; href: string }[] = [];
-  if (moment.kind === 'soon') {
-    status = <>Season picks open <b>{date(moment.opensAt)}</b>. Until then, see how it works.</>;
-    main = { label: 'How it works', href: rules };
-  } else {
-    if (moment.kind === 'season-picks') {
-      status = <>Season picks are open until <b>{dateTime(moment.closesAt)}</b>.{moment.weekend && ' The first weekend’s picks are open too, and close at the same time.'}</>;
-      main = { label: `${sent[`${year}/season`] ? 'Change' : 'Make'} your season picks`, href: routeHref({ page: 'season-picks', year }) };
-      if (moment.weekend) others.push(weekendButton(moment.weekend));
-    } else if (moment.kind === 'weekend-picks') {
-      status = <>{moment.weekend.name} picks are open until <b>{dateTime(picksCloseAt(moment.weekend)!)}</b>.</>;
-      main = weekendButton(moment.weekend);
-      others.push({ label: 'See the standings', href: table });
-    } else {
-      status = moment.over ? <>The {year} championship is over. See who called it best.</> : 'Picks are closed for now. The next weekend’s open two weeks before it starts.';
-      main = { label: 'See the standings', href: table };
-    }
-    others.push({ label: 'How it works', href: rules });
-  }
+function Game({ game }: { game: NonNullable<HomeState['game']> }) {
   return (
     <Paper sx={{ p: { xs: 2.5, md: 3.5 }, display: 'flex', flexDirection: 'column' }}>
       <Typography component="h2" variant="h4" sx={{ fontWeight: 800, fontSize: { xs: 28, md: 36 }, lineHeight: 1.1 }}>
-        🏆 Predictions championship {year}
+        🏆 Predictions championship {game.year}
       </Typography>
       <Typography sx={{ color: colors.muted, fontSize: 17, mt: 1 }}>Guess the top three before each weekend, score points, and beat your friends over the whole season.</Typography>
       <Stack direction="row" spacing={{ xs: 2, md: 4 }} sx={{ mt: 2.5 }}>
@@ -146,13 +119,7 @@ function Game({ game: { year, moment } }: { game: NonNullable<HomeState['game']>
           </Box>
         ))}
       </Stack>
-      <Typography sx={{ mt: 2.5, mb: 2.5 }}>{status}</Typography>
-      <Stack direction={{ xs: 'column', sm: 'row' }} sx={{ gap: 1, flexWrap: 'wrap', mt: 'auto' }}>
-        <Button variant="contained" size="large" href={main.href} sx={{ textTransform: 'none', fontWeight: 800 }}>{main.label} →</Button>
-        {others.map((o) => (
-          <Button key={o.href} variant="outlined" color="inherit" size="large" href={o.href} sx={{ textTransform: 'none', fontWeight: 700, borderColor: colors.border }}>{o.label}</Button>
-        ))}
-      </Stack>
+      <GameActions game={game} />
     </Paper>
   );
 }

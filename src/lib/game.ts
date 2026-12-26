@@ -520,6 +520,31 @@ export function decodeEntry(text: string): WeekendEntry | null {
   return e?.v === 1 && typeof e.n === 'string' && /^\d{4}\/\d{1,2}$/.test(e.w) && e.p && typeof e.p === 'object' ? e : null;
 }
 
+/** The invite link: the join page, with the picks inbox in it. Any player can pass it on; the owner approves who gets in. */
+export const inviteUrl = (site: string, inbox: string) => withInbox(`${site}/#/join`, inbox);
+/** Add the picks inbox to a link to the site, so the page it opens knows where to send things. */
+export const withInbox = (url: string, inbox: string) => `${url}?inbox=${toBase64Url(inbox)}`;
+
+export const JOIN_PREFIX = 'F1JOIN1:';
+/** The email that asks to join. */
+export function joinEmail(inbox: string, name: string) {
+  const body = [`Hi! I'd like to join the predictions championship as ${name}.`, '', 'Just press Send. (Keep the code below: it holds your nickname.)', '', entryCode(JOIN_PREFIX, { v: 1, n: name })].join('\n');
+  return mailLinks(inbox, `F1 join · ${name}`, body);
+}
+/** Read a join email's nickname (used by the data build). */
+export function decodeJoin(text: string): { v: 1; n: string } | null {
+  const e = readEntryCode<{ v: 1; n: string }>(text, JOIN_PREFIX);
+  return e?.v === 1 && typeof e.n === 'string' ? e : null;
+}
+
+/** When this device last asked to join, if it did. */
+const JOINED_KEY = 'f1:join-sent';
+export const joinSent = (): string => read(JOINED_KEY, '');
+export function markJoinSent() {
+  write(JOINED_KEY, new Date().toISOString());
+  emit();
+}
+
 /** A ready-to-send email, as links that open it. */
 export function mailLinks(inbox: string, subject: string, body: string) {
   const q = (k: string, v: string) => `${k}=${encodeURIComponent(v)}`;

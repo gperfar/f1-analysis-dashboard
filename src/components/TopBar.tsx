@@ -3,13 +3,14 @@ import VisibilityOffIcon from '@mui/icons-material/VisibilityOff';
 import VisibilityIcon from '@mui/icons-material/Visibility';
 import { SPOILER_WINDOW_DAYS, useSpoilers } from '../lib/spoilers';
 import { FIRST_YEAR } from '../lib/f1data';
-import { Route } from '../hooks';
+import { isGamePage, Route, routeHref } from '../hooks';
+import { GAME_YEAR } from '../lib/seasonPicks';
 import { WeekendPicker } from './WeekendBar';
 import { colors } from '../theme';
 
 const years = Array.from({ length: new Date().getUTCFullYear() - FIRST_YEAR + 1 }, (_, i) => new Date().getUTCFullYear() - i);
 
-/** Sticky bar: brand, the weekend picker, the season link and the No Spoilers eye. */
+/** Sticky bar: brand, the weekend picker, the season and championship links and the No Spoilers eye. */
 export default function TopBar({ route }: { route: Route }) {
   const year = !('year' in route) ? years[0] : route.year;
 
@@ -29,6 +30,9 @@ export default function TopBar({ route }: { route: Route }) {
 
         <Button href={`#/${year}`} size="small" variant={route.page === 'season' ? 'contained' : 'text'} color="inherit" sx={{ fontWeight: 700, display: { xs: 'none', md: 'inline-flex' } }}>
           {year} season
+        </Button>
+        <Button href={routeHref({ page: 'league', year: GAME_YEAR })} size="small" variant={isGamePage(route) ? 'contained' : 'text'} color="inherit" sx={{ fontWeight: 700, display: { xs: 'none', md: 'inline-flex' } }}>
+          🏆 Picks
         </Button>
         <SpoilerToggle />
       </Toolbar>

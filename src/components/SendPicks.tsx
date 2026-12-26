@@ -1,6 +1,6 @@
 /**
  * "Lock them in": the player's name and the buttons that open the picks email.
- * Shared by the weekend picks and the season picks.
+ * Shared by the weekend picks and the season picks, and by the join page with its own words.
  */
 import { useState } from 'react';
 import { Button, Paper, Stack, TextField, Typography } from '@mui/material';
@@ -14,7 +14,21 @@ interface Mail {
   gmail: string;
 }
 
-export default function SendPicks({ picked, sent, build, onSend }: { picked: boolean; sent: boolean; build: (inbox: string, player: string) => Mail; onSend: () => void }) {
+interface Words {
+  title: string;
+  /** The Gmail button, and the same once it's been sent. */
+  send: string;
+  again: string;
+  note: string;
+}
+const PICKS: Words = {
+  title: 'Lock them in',
+  send: 'Lock in with Gmail 📧',
+  again: 'Send my new picks with Gmail 📧',
+  note: "Opens an email with the picks written out: just press Send. No mail app? Copy it and send it from anywhere. They're also saved on this device.",
+};
+
+export default function SendPicks({ picked, sent, build, onSend, words = PICKS }: { picked: boolean; sent: boolean; build: (inbox: string, player: string) => Mail; onSend: () => void; words?: Words }) {
   const { name } = useGame();
   const [nameDraft, setNameDraft] = useState(name);
   const [inboxDraft, setInboxDraft] = useState(picksInbox());
@@ -31,7 +45,7 @@ export default function SendPicks({ picked, sent, build, onSend }: { picked: boo
   return (
     <Paper variant="outlined" sx={{ p: 2 }}>
       <Typography variant="h6" sx={{ mb: 1.5 }}>
-        Lock them in
+        {words.title}
       </Typography>
       <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} sx={{ mb: 1.5 }}>
         <TextField size="small" label="Your name" value={nameDraft} onChange={(e) => setNameDraft(e.target.value.slice(0, 24))} helperText="Your name in the table all season. Everyone can see it." sx={{ minWidth: 180 }} />
@@ -50,7 +64,7 @@ export default function SendPicks({ picked, sent, build, onSend }: { picked: boo
       </Stack>
       <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} alignItems={{ sm: 'center' }}>
         <Button variant="contained" size="large" disabled={!mail} href={mail?.gmail} target="_blank" rel="noopener" onClick={lockIn} sx={{ textTransform: 'none', fontWeight: 700 }}>
-          {sent ? 'Send my new picks with Gmail 📧' : 'Lock in with Gmail 📧'}
+          {sent ? words.again : words.send}
         </Button>
         <Button variant="outlined" color="inherit" disabled={!mail} href={mail?.mailto} onClick={lockIn} sx={{ textTransform: 'none' }}>
           Other mail app
@@ -74,7 +88,7 @@ export default function SendPicks({ picked, sent, build, onSend }: { picked: boo
         </Button>
       </Stack>
       <Typography variant="body2" sx={{ color: colors.muted, mt: 1 }}>
-        Opens an email with the picks written out: just press Send. No mail app? Copy it and send it from anywhere. They're also saved on this device.
+        {words.note}
       </Typography>
     </Paper>
   );

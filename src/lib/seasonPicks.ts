@@ -34,6 +34,9 @@ export const GRIDS: Record<number, GridDriver[]> = {
     ['Williams', ['ALB', 'Alexander Albon'], ['SAI', 'Carlos Sainz']],
   ]),
 };
+
+/** The season the predictions championship is on (or about to start). */
+export const GAME_YEAR = Math.max(...Object.keys(GRIDS).map(Number));
 /** When season picks open: the day after F1's season launch. */
 export const SEASON_PICKS_OPEN: Record<number, string> = { 2027: '2027-02-19T08:00:00Z' };
 

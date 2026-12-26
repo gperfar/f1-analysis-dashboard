@@ -30,3 +30,6 @@ export function aiRequestUrl(year: number, round: number, code: string, label: s
   const body = `Write the AI text for ${label}: recap, No Spoilers teaser and driver lines${code === 'R' ? ', commentary' : ''} and press digest.\n\nJust press **Submit**. The site updates in about 5 minutes and this issue closes itself.`;
   return `https://github.com/${REPO}/issues/new?title=${encodeURIComponent(title)}&body=${encodeURIComponent(body)}`;
 }
+
+/** A pre-filled "new issue" link that has the build email the owner who's in the championship, with the invite link. */
+export const playerListUrl = () => `https://github.com/${REPO}/issues/new?title=${encodeURIComponent('PLAYERS: list')}&body=${encodeURIComponent('Press "Create" and the player list arrives by email in about 5 minutes, with the invite link to share.')}`;

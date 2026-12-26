@@ -11,6 +11,7 @@ import { subscribeProgress, Progress } from './lib/openf1';
 //   #/2026/23/picks         -> weekend picks (before qualifying)
 //   #/2025/wrapped          -> the season's Wrapped cards
 //   #/2027/season-picks     -> season-long picks, before the first race
+//   #/join                  -> ask to join the predictions championship
 //   #/2027/how-it-works     -> the predictions championship's rules
 //   #/2025/league           -> the predictions championship
 //   #/2025/league/Ana       -> one player's picks
@@ -18,6 +19,7 @@ import { subscribeProgress, Progress } from './lib/openf1';
 export type Route =
   | { page: 'home' }
   | { page: 'latest' }
+  | { page: 'join' }
   | { page: 'season'; year: number }
   | { page: 'session'; year: number; round: number; code: string; tab?: string }
   | { page: 'picks'; year: number; round: number }
@@ -25,6 +27,9 @@ export type Route =
   | { page: 'season-picks'; year: number }
   | { page: 'how-it-works'; year: number }
   | { page: 'league'; year: number; player?: string };
+
+/** Part of the predictions championship. */
+export const isGamePage = (r: Route) => r.page === 'league' || r.page === 'picks' || r.page === 'season-picks' || r.page === 'how-it-works' || r.page === 'join';
 
 const decode = (text: string) => {
   try {
@@ -47,7 +52,8 @@ export function parseRoute(hash: string): Route {
     if (round && /^\d+$/.test(round)) return { page: 'session', year: +year, round: +round, code: (code ?? 'R').toUpperCase(), ...(tab ? { tab: tab.toLowerCase() } : {}) };
     return { page: 'season', year: +year };
   }
-  return { page: year?.toLowerCase() === 'latest' ? 'latest' : 'home' };
+  const page = year?.toLowerCase();
+  return { page: page === 'latest' || page === 'join' ? page : 'home' };
 }
 
 export function routeHref(route: Route): string {
@@ -59,6 +65,7 @@ export function routeHref(route: Route): string {
   if (route.page === 'picks') return `#/${route.year}/${route.round}/picks`;
   if (route.page === 'session') return `#/${route.year}/${route.round}/${route.code}${route.tab && route.tab !== 'story' ? `/${route.tab}` : ''}`;
   if (route.page === 'latest') return '#/latest';
+  if (route.page === 'join') return '#/join';
   return '#/';
 }
 

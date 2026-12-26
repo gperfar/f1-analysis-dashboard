@@ -29,7 +29,8 @@ import { aiAllowed, loadRequests } from './ai-requests';
 import { writeWrapped } from './wrapped';
 import { sendWrappedEmail } from './wrapped-email';
 import { runGameEmails } from './game-email';
-import { updateChampionship } from './picks-inbox';
+import { loadGameInbox, updateChampionship } from './picks-inbox';
+import { runPlayers } from './players';
 import { EMAIL_CODES, EMAIL_WINDOW_MS, emailConfigured, sendSessionEmails } from './email';
 import type { EventRef } from '../src/lib/videos';
 
@@ -214,9 +215,22 @@ async function main() {
     }
   }
 
-  // Predictions championship: read the picks emails, score this season (and last, for January)
+  // Predictions championship: read the game's inbox, add or remove players, then score this season (and last, for January)
+  const publish = async (name: string, report: string[]) => {
+    for (const line of report) console.log(`• game: ${line}`);
+    if (report.length && process.env.GITHUB_OUTPUT) await appendFile(process.env.GITHUB_OUTPUT, `${name}=${report.join(' ')}\n`);
+  };
+  const forPlayers = process.env.PLAYERS?.trim() ?? '';
+  const inbox = await loadGameInbox();
+  if (inbox) {
+    try {
+      await publish('players_result', await runPlayers({ out: OUT, inbox, request: forPlayers }));
+    } catch {
+      await publish('players_result', ['That failed and may not have been done: ask for the player list to check.']); // no details: they can name an address, and logs are public
+    }
+  } else if (forPlayers) await publish('players_result', ["Nothing was done: the game's inbox couldn't be read. Try again later."]);
   try {
-    await updateChampionship(OUT, YEARS.filter((y) => y >= currentYear - 1));
+    await updateChampionship(OUT, YEARS.filter((y) => y >= currentYear - 1), inbox);
   } catch (e) {
     console.warn(`✗ championship: ${(e as Error).message}`);
   }
@@ -250,17 +264,15 @@ async function main() {
     }
   }
 
-  // Emails to the friends in the championship: previews for the owner when due, sent on once approved
-  if (emailConfigured()) {
-    let report: string[];
+  // Emails to everyone in the championship: previews for the owner when due, sent on once approved
+  const request = process.env.GAME_EMAIL?.trim() ?? '';
+  if (inbox) {
     try {
-      report = await runGameEmails({ out: OUT, request: process.env.GAME_EMAIL });
+      await publish('game_result', await runGameEmails({ out: OUT, request, friends: inbox.players.filter((p) => !p.stopped).map((p) => p.address) }));
     } catch {
-      report = ['The game email failed.']; // no details: they can name an address, and logs are public
+      await publish('game_result', ['The game email failed.']); // no details, as above
     }
-    for (const line of report) console.log(`• game email: ${line}`);
-    if (report.length && process.env.GITHUB_OUTPUT) await appendFile(process.env.GITHUB_OUTPUT, `game_result=${report.join(' ')}\n`);
-  }
+  } else if (request) await publish('game_result', ["Nothing was sent: the game's inbox couldn't be read."]);
 
   console.log(`Done in ${Math.round((Date.now() - started) / 1000)}s: ${built} built, ${skipped} up to date, ${failed} failed, ${todo.length - built - skipped - failed} left for later.`);
 }
