@@ -276,14 +276,18 @@ async function main() {
   }
 
   // Emails to everyone in the championship: previews for the owner when due, sent on once approved
-  const request = process.env.GAME_EMAIL?.trim() ?? '';
+  const sends = (process.env.GAME_EMAIL ?? '').split(',').map((r) => r.trim()).filter(Boolean);
   if (inbox) {
-    try {
-      await publish('game_result', await runGameEmails({ out: OUT, request, friends: inbox.players.filter((p) => !p.stopped), received: inbox.received }));
-    } catch {
-      await publish('game_result', ['The game email failed.']); // no details, as above
+    const report: string[] = [];
+    for (const request of sends.length ? sends : ['']) {
+      try {
+        report.push(...(await runGameEmails({ out: OUT, request, friends: inbox.players.filter((p) => !p.stopped), received: inbox.received })));
+      } catch {
+        report.push('The game email failed and may not have gone out.'); // no details, as above
+      }
     }
-  } else if (request) await publish('game_result', ["Nothing was sent: the game's inbox couldn't be read."]);
+    await publish('game_result', report);
+  } else if (sends.length) await publish('game_result', ["Nothing was sent: the game's inbox couldn't be read. Approve it again later."]);
 
   console.log(`Done in ${Math.round((Date.now() - started) / 1000)}s: ${built} built, ${skipped} up to date, ${failed} failed, ${todo.length - built - skipped - failed} left for later.`);
 }

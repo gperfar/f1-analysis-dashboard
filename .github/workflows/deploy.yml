@@ -27,7 +27,8 @@ on:
   # titled "SEND: name/2027" (the button in the preview email). "PLAYERS: add",
   # "PLAYERS: remove" and "PLAYERS: list" work the same way (scripts/players.ts).
   # GitHub keeps only one run waiting, so approving several people in a row
-  # drops runs: every run therefore handles all the owner's open PLAYERS issues.
+  # drops runs: every run therefore handles all the owner's open PLAYERS and
+  # SEND issues, and they stay open until one has.
   # AI text is only written on request. The owner asks by opening an issue
   # titled "AI: 2026/22/R" (the site's "Get the AI magic" button), or by
   # commenting "yes" on the "AI weekend: ..." reminder issue (the reminder
@@ -63,6 +64,7 @@ jobs:
       game: ${{ steps.parse.outputs.game }}
       players: ${{ steps.parse.outputs.players }}
       player_issues: ${{ steps.parse.outputs.player_issues }}
+      send_issues: ${{ steps.parse.outputs.send_issues }}
       proceed: ${{ steps.parse.outputs.proceed }}
     steps:
       - id: parse
@@ -79,7 +81,6 @@ jobs:
           game=""
           case "$EVENT" in
             issues)
-              game=$(printf '%s' "$TITLE" | grep -xE 'SEND: [a-z-]+/[0-9]{4}' | sed 's/^SEND: /send /' || true)
               spec=$(printf '%s' "$TITLE" | grep -oE '[0-9]{4}/[0-9]{1,2}(/[A-Za-z0-9]{1,3})?' | head -1 || true) ;;
             issue_comment)
               if printf '%s\n' "$BODY" | grep -v '^>' | grep -m1 -v '^[[:space:]]*$' | grep -qiE '^[[:space:]]*(yes|y|si|sí|ok|dale)([^a-z]|$)'; then
@@ -91,8 +92,13 @@ jobs:
           players=""
           if [ "$game" = "players list" ]; then players="list"; fi
           printf '%s' "$game" | grep -qxE '(send|preview) [a-z-]+/[0-9]{4}' || game=""
-          # the owner's open PLAYERS issues, oldest first, as "12 add 0123456789ab"
-          open=$(gh api "repos/$GITHUB_REPOSITORY/issues?state=open&creator=$OWNER&direction=asc&per_page=100" --jq '.[] | "\(.number) \(.title)"' | grep -xE '[0-9]+ PLAYERS: (list|(add|remove) [0-9a-f]{12})' | sed 's/ PLAYERS: / /' || true)
+          titles=$(gh api "repos/$GITHUB_REPOSITORY/issues?state=open&creator=$OWNER&direction=asc&per_page=100" --jq '.[] | "\(.number) \(.title)"' || true)
+          # the owner's open SEND issues, oldest first, as "12 send last-call/2027"
+          sends=$(printf '%s\n' "$titles" | grep -xE '[0-9]+ SEND: [a-z-]+/[0-9]{4}' | sed 's/ SEND: / send /' || true)
+          send_issues=$(printf '%s\n' "$sends" | cut -d' ' -f1 | xargs)
+          game=$(printf '%s\n%s\n' "$game" "$(printf '%s\n' "$sends" | cut -s -d' ' -f2-)" | awk 'NF && !seen[$0]++' | paste -sd, -)
+          # and the open PLAYERS issues, as "12 add 0123456789ab"
+          open=$(printf '%s\n' "$titles" | grep -xE '[0-9]+ PLAYERS: (list|(add|remove) [0-9a-f]{12})' | sed 's/ PLAYERS: / /' || true)
           player_issues=$(printf '%s\n' "$open" | cut -d' ' -f1 | xargs)
           players=$(printf '%s\n%s\n' "$players" "$(printf '%s\n' "$open" | cut -s -d' ' -f2-)" | awk 'NF && !seen[$0]++' | paste -sd, -)
           proceed=true
@@ -100,6 +106,7 @@ jobs:
           echo "game=$game" >> "$GITHUB_OUTPUT"
           echo "players=$players" >> "$GITHUB_OUTPUT"
           echo "player_issues=$player_issues" >> "$GITHUB_OUTPUT"
+          echo "send_issues=$send_issues" >> "$GITHUB_OUTPUT"
           echo "spec=$spec" >> "$GITHUB_OUTPUT"
           echo "proceed=$proceed" >> "$GITHUB_OUTPUT"
           echo "AI request: ${spec:-none}"
@@ -110,7 +117,6 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 90
     outputs:
-      game_result: ${{ steps.data.outputs.game_result }}
       players_result: ${{ steps.data.outputs.players_result }}
     steps:
       - uses: actions/checkout@v4
@@ -165,6 +171,25 @@ jobs:
         # scheduled runs spend 45 minutes back-filling older sessions.
         run: npx tsx scripts/build-data.ts --out public/data --budget-minutes ${{ inputs.budget_minutes || (github.event_name == 'schedule' && '45' || '5') }} ${AI_REQUEST:+--ai-request "$AI_REQUEST"}
 
+      # Straight after sending, whatever happens next: an approval left open
+      # would be sent again by the next run if saving the record failed.
+      - name: Close the approvals
+        if: always() && needs.request.outputs.send_issues != '' && steps.data.outcome != 'skipped'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SEND_ISSUES: ${{ needs.request.outputs.send_issues }}
+          GAME_RESULT: ${{ steps.data.outputs.game_result }}
+          DATA: ${{ steps.data.outcome }}
+        run: |
+          if [ -z "$GAME_RESULT" ]; then
+            GAME_RESULT="Nothing was sent: email is not set up."
+            if [ "$DATA" != success ]; then GAME_RESULT="Something went wrong and this may not have gone out. Ask a player whether it arrived before approving it again."; fi
+          fi
+          for n in $SEND_ISSUES; do
+            gh issue close "$n" --repo "$GITHUB_REPOSITORY"
+            gh issue comment "$n" --repo "$GITHUB_REPOSITORY" --body "$GAME_RESULT"
+          done
+
       - name: Save data branch
         run: |
           cd public/data
@@ -207,8 +232,6 @@ jobs:
       - env:
           GH_TOKEN: ${{ github.token }}
           SPEC: ${{ needs.request.outputs.spec }}
-          GAME: ${{ needs.request.outputs.game }}
-          GAME_RESULT: ${{ needs.build.outputs.game_result }}
           PLAYER_ISSUES: ${{ needs.request.outputs.player_issues }}
           PLAYERS_RESULT: ${{ needs.build.outputs.players_result }}
           ISSUE: ${{ github.event.issue.number }}
@@ -218,12 +241,7 @@ jobs:
             gh issue comment "$n" --repo "$GITHUB_REPOSITORY" --body "${PLAYERS_RESULT:-Nothing was done: email is not set up.}"
             gh issue close "$n" --repo "$GITHUB_REPOSITORY"
           done
-          if [ -z "$GAME$SPEC" ] || [ -z "$ISSUE" ]; then exit 0; fi
-          if [ -n "$GAME" ]; then
-            gh issue comment "$ISSUE" --repo "$GITHUB_REPOSITORY" --body "${GAME_RESULT:-Nothing was sent: email is not set up.}"
-            gh issue close "$ISSUE" --repo "$GITHUB_REPOSITORY"
-            exit 0
-          fi
+          if [ -z "$SPEC" ] || [ -z "$ISSUE" ]; then exit 0; fi
           if printf '%s' "$SPEC" | grep -qE '^[0-9]{4}/[0-9]{1,2}/'; then
             msg="Done ✓ The AI text for this session is live: $SITE/#/$SPEC"
           else
