@@ -29,6 +29,7 @@ import { aiAllowed, loadRequests } from './ai-requests';
 import { writeWrapped } from './wrapped';
 import { sendWrappedEmail } from './wrapped-email';
 import { runGameEmails } from './game-email';
+import { RECAP_ID, runMondayRecaps } from './monday-recap';
 import { REMINDER_ID, runWeeklyReminders } from './weekly-reminder';
 import { confirmPicks } from './confirm-picks';
 import { loadGameInbox, updateChampionship } from './picks-inbox';
@@ -77,6 +78,12 @@ async function writeJson(path: string, data: unknown) {
 }
 
 const outOfTime = () => Date.now() - started > BUDGET_MS;
+
+/** Game emails the owner turns on once and that then go out by themselves. */
+const REPEATING = [
+  [REMINDER_ID, runWeeklyReminders],
+  [RECAP_ID, runMondayRecaps],
+] as const;
 
 async function main() {
   const requests = await loadRequests(OUT, args.get('ai-request'));
@@ -283,17 +290,19 @@ async function main() {
     for (const request of sends.length ? sends : ['']) {
       try {
         const run = { out: OUT, request, friends: inbox.players.filter((p) => !p.stopped), received: inbox.received };
-        report.push(...(request.endsWith(` ${REMINDER_ID}`) ? await runWeeklyReminders(run) : await runGameEmails(run)));
+        const job = REPEATING.find(([id]) => request.endsWith(` ${id}`))?.[1] ?? runGameEmails;
+        report.push(...(await job(run)));
       } catch {
         report.push('The game email failed and may not have gone out.'); // no details, as above
       }
     }
-    // the weekly reminder also runs by itself, once it's on
-    if (!sends.some((r) => r.endsWith(` ${REMINDER_ID}`))) {
+    // the weekly reminder and the Monday recap also run by themselves, once they're on
+    for (const [id, job] of REPEATING) {
+      if (sends.some((r) => r.endsWith(` ${id}`))) continue;
       try {
-        report.push(...(await runWeeklyReminders({ out: OUT, friends: inbox.players.filter((p) => !p.stopped), received: inbox.received })));
+        report.push(...(await job({ out: OUT, friends: inbox.players.filter((p) => !p.stopped), received: inbox.received })));
       } catch {
-        console.warn('✗ game: the weekly reminder failed'); // no details, as above
+        console.warn(`✗ game: ${id} failed`); // no details, as above
       }
     }
     await publish('game_result', report);
