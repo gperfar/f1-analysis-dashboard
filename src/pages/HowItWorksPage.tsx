@@ -49,7 +49,7 @@ function Rules({ season }: { season: SeasonStory }) {
     ['How does someone join?', <>With an invite link from anyone who's playing: it's on the <Link href={routeHref({ page: 'league', year })} color="inherit">Picks page</Link>. They choose a nickname, send the email it writes, and get a welcome email once they've been added.</>],
     ['Can someone join late?', "Yes, at any weekend. They start from zero, and season picks can't be made once they've closed."],
     ['Can I leave some picks blank?', 'Yes, as long as you pick at least one driver (or, in the season picks, a team). Blanks score nothing, so a guess is always better.'],
-    ['Can the others see my picks?', "Not on the site until they close. After that, everyone's are shown on the championship page."],
+    ['Can the others see my picks?', "Not until they close. Before that, the championship page only shows who has sent theirs and who hasn't. After that, everyone's picks are there."],
     ['What happens on sprint weekends?', "You still pick the main qualifying and the Grand Prix, not the sprint. But picks close earlier, when sprint qualifying starts, which is usually on Friday."],
     ['What are the questions like?', `There are ${WEEKEND_QUESTIONS} each weekend: ${QUESTIONS.qualifying + QUESTIONS.race} yes/no, two where you pick a driver (like the fastest lap or the most overtakes), one where you pick a team (like the fastest pit stop or the most points), and how many interruptions the race has. Apart from the interruptions, they change every weekend. Everyone gets the same ones.`],
     ['Why do some questions leave out the big teams?', 'To make them harder to guess. "Best of the rest" questions leave out Ferrari, McLaren, Mercedes and Red Bull, and you can only pick from the others.'],

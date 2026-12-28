@@ -6,7 +6,7 @@
  * buildChampionship; the site adds the totals up itself, so sessions still
  * hidden by No Spoilers can be left out. The file is public: it holds
  * nicknames and picks, never addresses, and a weekend's picks only once it
- * has closed.
+ * has closed. Until then it only says who has sent theirs.
  */
 import { callsForSession, choiceAnswers, choicesForSession, MANY, Picks, score, topThree, WEEKEND_CODES, WeekendEntry } from './game';
 import { cleanSeasonPicks, GRIDS, SEASON_PICKS_OPEN, SeasonEntry, SeasonOutcome, SeasonPicks, scoreSeason } from './seasonPicks';
@@ -43,6 +43,11 @@ export interface ChampionshipData {
   builtAt: string;
   year: number;
   weekends: { round: number; event: string; sessions: ChampionshipSession[] }[];
+  /**
+   * Who's playing, in the order they joined, and what they've sent that hasn't
+   * closed yet: "season" or a weekend's round. Never the picks themselves.
+   */
+  grid?: { player: string; sent: ('season' | number)[] }[];
   /** Season picks, once they've closed. */
   season?: {
     entries: { player: string; picks: SeasonPicks }[];
@@ -114,6 +119,8 @@ interface BuildInput {
   receivedSeason?: ReceivedSeasonEntry[];
   /** Who's in the championship: address to nickname. Picks from anyone else are left out. */
   players?: Map<string, string>;
+  /** Those of them to list as playing, by address. Without it, the last published list stays. */
+  listed?: { address: string; stopped: boolean }[];
   /** Codes of drivers who won a Grand Prix before this season. */
   pastWinners?: string[];
   /** The last published file: its picks stay if their email is gone or the inbox can't be read. */
@@ -122,7 +129,7 @@ interface BuildInput {
   now?: number;
 }
 
-export async function buildChampionship({ season, received, receivedSeason = [], players, pastWinners = [], previous, story, now = Date.now() }: BuildInput): Promise<{ data: ChampionshipData; late: number; waiting: number }> {
+export async function buildChampionship({ season, received, receivedSeason = [], players, listed, pastWinners = [], previous, story, now = Date.now() }: BuildInput): Promise<{ data: ChampionshipData; late: number; waiting: number }> {
   const { year } = season;
   const isIn = (r: { from: string }) => !players || players.has(r.from);
   const mails = received.filter((r) => isIn(r) && r.entry.w.startsWith(`${year}/`)).sort((a, b) => a.receivedAt - b.receivedAt);
@@ -146,6 +153,8 @@ export async function buildChampionship({ season, received, receivedSeason = [],
   let late = 0;
   let waiting = 0;
   const weekends: ChampionshipData['weekends'] = [];
+  const sent = new Map<string, ('season' | number)[]>();
+  const markSent = (player: string, what: 'season' | number) => sent.set(player, [...(sent.get(player) ?? []), what]);
   for (const event of season.events) {
     const closeAt = picksCloseAt(event);
     if (closeAt == null) continue;
@@ -158,6 +167,7 @@ export async function buildChampionship({ season, received, receivedSeason = [],
     }
     if (now < closeAt) {
       waiting += latest.size;
+      for (const [player, m] of latest) if (WEEKEND_CODES.some((c) => cleanPicks(m.entry.p[c], year, event.round, c, '', teams))) markSent(player, event.round);
       continue; // still open: nobody sees anyone's picks
     }
     const before = previous?.weekends.find((w) => w.round === event.round);
@@ -195,14 +205,20 @@ export async function buildChampionship({ season, received, receivedSeason = [],
       if (m.receivedAt >= closeAt) late++;
       else if (picks) latest.set(nameOf.get(m.from)!, picks);
     }
-    if (now < closeAt) waiting += latest.size;
-    else {
+    if (now < closeAt) {
+      waiting += latest.size;
+      for (const player of latest.keys()) markSent(player, 'season');
+    } else {
       const kept = new Map((seasonPicks?.entries ?? []).map((e) => [e.player, e.picks]));
       latest.forEach((picks, player) => kept.set(player, picks));
       if (kept.size) seasonPicks = { entries: [...kept].map(([player, picks]) => ({ player, picks })), pastWinners };
     }
   }
-  return { data: { version: CHAMPIONSHIP_VERSION, builtAt: new Date(now).toISOString(), year, weekends, ...(seasonPicks ? { season: seasonPicks } : {}) }, late, waiting };
+  // someone who asked for no more emails may not be playing: they're only listed if they are
+  const grid = listed
+    ? listed.map((p) => ({ player: nameOf.get(p.address)!, stopped: p.stopped })).flatMap(({ player, stopped }) => (stopped && !sent.has(player) ? [] : [{ player, sent: sent.get(player) ?? [] }]))
+    : previous?.grid;
+  return { data: { version: CHAMPIONSHIP_VERSION, builtAt: new Date(now).toISOString(), year, weekends, ...(grid ? { grid } : {}), ...(seasonPicks ? { season: seasonPicks } : {}) }, late, waiting };
 }
 
 export interface Standing {
@@ -224,7 +240,7 @@ export function seasonPayout(data: ChampionshipData, outcome: SeasonOutcome): Ma
 /** The table, counting only scored sessions that `visible` lets through, plus the season picks' `payout` once there is one. */
 export function standings(data: ChampionshipData, visible: (round: number, code: string) => boolean = () => true, payout: Map<string, number> | null = null): Standing[] {
   const rows = new Map<string, Standing>();
-  for (const e of data.season?.entries ?? []) rows.set(e.player, { player: e.player, position: 0, total: payout?.get(e.player) ?? 0, weekends: 0, wins: 0, best: 0 });
+  for (const e of [...(data.grid ?? []), ...(data.season?.entries ?? [])]) rows.set(e.player, { player: e.player, position: 0, total: payout?.get(e.player) ?? 0, weekends: 0, wins: 0, best: 0 });
   for (const w of data.weekends) {
     const points = new Map<string, number>();
     let whole = true;

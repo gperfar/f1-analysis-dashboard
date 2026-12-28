@@ -9,6 +9,7 @@ import { Box, Button, ButtonBase, Chip, Container, Link, Paper, Stack, ToggleBut
 import GameActions from '../components/GameActions';
 import InviteFriends from '../components/InviteFriends';
 import PickRows from '../components/PickRows';
+import { OnTheGrid, WeekendPicksIn } from '../components/PicksIn';
 import Plot from '../components/Plot';
 import { ErrorBox, Loading, Panel } from '../components/ui';
 import { loadChampionship, loadSeason } from '../lib/data';
@@ -66,9 +67,11 @@ function League({ season, data, player }: { season: SeasonStory; data: Champions
     </Paper>
   );
   const invite = game && <InviteFriends />;
+  const grid = game ? data?.grid ?? [] : [];
+  const picksIn = (isMe: (p: string) => boolean) => !!grid.length && <Box sx={{ mb: 3, '&:empty': { display: 'none' } }}><WeekendPicksIn season={season} grid={grid} isMe={isMe} /></Box>;
   if (!history.length && data?.season) {
     // season picks are in, but no weekend has been scored (or revealed) yet
-    const names = data.season.entries.map((e) => e.player).sort((a, b) => a.localeCompare(b));
+    const names = [...new Set([...data.season.entries, ...grid].map((e) => e.player))].sort((a, b) => a.localeCompare(b));
     const colorOf = new Map(names.map((p, i) => [p, PALETTE[i % PALETTE.length]]));
     const isMe = (p: string) => isLeagueMe(season.year, p, names);
     if (player) return <SeasonOnlyPlayer player={player} data={data} outcome={outcome} year={season.year} />;
@@ -78,12 +81,14 @@ function League({ season, data, player }: { season: SeasonStory; data: Champions
         <Typography variant="h4" sx={{ fontWeight: 800 }}>🏆 Predictions championship {season.year}</Typography>
         <Typography sx={{ color: colors.muted, fontSize: 18, mt: 1, mb: 3, maxWidth: 820 }}>The season picks are in. The table starts once the first weekend is scored and revealed.</Typography>
         {actions}
+        {picksIn(isMe)}
         <SeasonPicksTable data={data} outcome={outcome} colorOf={colorOf} isMe={isMe} year={season.year} />
         {invite}
       </Box>
     );
   }
   if (!history.length) {
+    const isMe = (p: string) => isLeagueMe(season.year, p, grid.map((g) => g.player));
     return (
       <Box>
         {back}
@@ -94,6 +99,8 @@ function League({ season, data, player }: { season: SeasonStory; data: Champions
             : 'The standings start here once the first weekend is scored.'}
         </Typography>
         {actions}
+        {picksIn(isMe)}
+        <OnTheGrid season={season} grid={grid} isMe={isMe} />
         {invite}
       </Box>
     );
@@ -119,6 +126,7 @@ function League({ season, data, player }: { season: SeasonStory; data: Champions
             : `${first.player} has ${first.total} points.`}
       </Typography>
       {actions}
+      {picksIn(isMe)}
       {history.some((h) => h.partial) || data!.weekends.length > history.length ? (
         <Paper sx={{ mt: 2, p: 1.5, px: 2, borderLeft: `4px solid ${colors.accent}` }}>
           <Typography variant="body2">
@@ -224,7 +232,7 @@ function TitleFight({ history, players, colorOf, isMe }: Props & { history: Week
   const [mode, setMode] = useState<'points' | 'position'>('points');
   const labels = history.map((h) => `R${h.round}`);
   const events = history.map((h) => shortName(h.event));
-  const traces = players.map((p) => {
+  const traces = players.filter((p) => history.some((h) => h.table.find((r) => r.player === p)?.weekends)).map((p) => {
     const rows = history.map((h) => h.table.find((r) => r.player === p));
     return {
       type: 'scatter',

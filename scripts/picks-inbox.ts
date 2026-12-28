@@ -254,7 +254,7 @@ export function gridMismatch(season: SeasonStory): string[] {
 }
 
 /** Score `received` into {year}/championship.json. Null when nobody has played that season. */
-export async function writeChampionship(out: string, year: number, received: Received[], now = Date.now(), players?: Map<string, string>) {
+export async function writeChampionship(out: string, year: number, received: Received[], now = Date.now(), players?: Map<string, string>, listed?: Player[]) {
   const season = await readJson<SeasonStory>(join(out, String(year), 'season.json'));
   if (!season) return null;
   const path = join(out, String(year), 'championship.json');
@@ -265,9 +265,10 @@ export async function writeChampionship(out: string, year: number, received: Rec
     received: received.filter((r): r is ReceivedEntry => 'entry' in r),
     receivedSeason: received.filter((r): r is ReceivedSeasonEntry => 'seasonEntry' in r),
     players,
+    listed: year === GAME_YEAR ? listed : undefined,
     pastWinners: GRIDS[year] ? await pastWinners(out, year) : [],
     previous, now, story: (round, code) => readJson<SessionStory>(join(out, String(year), String(round), `${code}.json`)) });
-  const unchanged = JSON.stringify([previous?.weekends ?? [], previous?.season]) === JSON.stringify([result.data.weekends, result.data.season]);
+  const unchanged = JSON.stringify([previous?.weekends ?? [], previous?.season, previous?.grid]) === JSON.stringify([result.data.weekends, result.data.season, result.data.grid]);
   const odd = gridMismatch(season);
   if (odd.length) console.warn(`! ${year} season picks: the feed doesn't have ${odd.join(', ')}; check GRIDS in src/lib/seasonPicks.ts`);
   if (!unchanged) {
@@ -296,7 +297,7 @@ export async function loadGameInbox(): Promise<GameInbox | null> {
 export async function updateChampionship(out: string, years: number[], inbox: GameInbox | null) {
   const players = new Map(inbox?.players.map((p) => [p.address, p.name]));
   for (const year of years) {
-    const r = await writeChampionship(out, year, inbox?.received ?? [], Date.now(), players);
+    const r = await writeChampionship(out, year, inbox?.received ?? [], Date.now(), players, inbox?.players);
     if (r) console.log(`✓ ${year} championship: ${r.data.weekends.length} weekends scored or closed, ${r.waiting} entries waiting for an open weekend, ${r.late} too late`);
   }
 }

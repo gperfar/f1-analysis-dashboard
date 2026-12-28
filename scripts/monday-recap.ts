@@ -44,7 +44,7 @@ const weekendOrder = (w: WeekendStanding) => {
 
 /**
  * What there is to say about the weekend, most interesting first. Points and places only.
- * `active`: who still gets the emails, so nobody who has left is teased for forgetting.
+ * `active`: who gets the emails and could have played, so nobody else is teased for forgetting.
  */
 export function gossip(history: WeekendStanding[], final: boolean, active?: string[]): string[] {
   const w = history[history.length - 1];
@@ -81,7 +81,7 @@ export function gossip(history: WeekendStanding[], final: boolean, active?: stri
         ? `${last.player} sent picks and scored nothing at all. That takes a kind of talent.`
         : turn([`${last.player} came last with ${pts(last.points)}. Somebody has to, and this time it was ${last.player}.`, `${last.player} brought up the rear with ${pts(last.points)}. We’ll call it a strategy weekend.`, `${last.player} finished last with ${pts(last.points)}, but the confidence was there.`])
     );
-  // only people who have played before: someone new hasn't forgotten anything
+  // only people who were in the table before: someone new hasn't forgotten anything
   const played = new Set(before?.table.map((r) => r.player));
   const absent = w.table.filter((r) => played.has(r.player) && !w.points.has(r.player) && (!active || active.includes(r.player))).map((r) => r.player);
   if (absent.length) out.push(`${list(absent)} sent no picks. ${absent.length === 1 ? 'The reminder did its best.' : 'The reminders did their best.'}`);
@@ -100,7 +100,7 @@ export interface RecapTo {
   nextSent?: boolean;
   /** When they joined: before this weekend's picks closed, they could have played it. */
   since?: number;
-  /** The names of everyone who still gets the emails. */
+  /** The names of everyone who gets the emails and could have played this weekend. */
   active?: string[];
 }
 
@@ -262,7 +262,8 @@ export async function runMondayRecaps({ out, request = '', now = Date.now(), pos
   if (!show && (now < from || now >= from + WINDOW)) return nothing;
 
   const next = season.events.find((e) => (picksCloseAt(e) ?? 0) > now);
-  const active = friends.map((f) => f.name);
+  // someone who joined after picks closed hasn't forgotten anything
+  const active = friends.filter((f) => f.since == null || f.since < (picksCloseAt(event) ?? 0)).map((f) => f.name);
   const nextSent = (f: Friend) => !!next && arrivals(received, f.address, season, String).some((a) => a.what === next.round && !a.late);
 
   if (!log.on || show) {
