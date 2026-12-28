@@ -192,7 +192,7 @@ export async function confirmPicks({ out, received, players, now = Date.now(), p
   const done = (await read<string[]>(path)) ?? [];
   const key = (address: string, a: Arrived) => createHash('sha256').update(`${address}|${a.what}|${a.receivedAt}`).digest('hex').slice(0, 16);
   const last = season.drivers.length ? null : await read<SeasonStory>(join(out, String(GAME_YEAR - 1), 'season.json'));
-  const names = new Map([...(last?.drivers ?? []), ...season.drivers].map((d) => [d.number, d.name]));
+  const names = new Map([...(last?.drivers ?? []), ...(GRIDS[GAME_YEAR] ?? []), ...season.drivers].map((d) => [d.number, d.name]));
   const driver = (n: number) => names.get(n) ?? `#${n}`;
 
   let count = 0;

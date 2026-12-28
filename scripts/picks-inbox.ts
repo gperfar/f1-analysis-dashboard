@@ -250,7 +250,7 @@ async function pastWinners(out: string, year: number): Promise<string[]> {
 export function gridMismatch(season: SeasonStory): string[] {
   const list = GRIDS[season.year];
   if (!list || !season.drivers.length) return [];
-  return list.filter((g) => !season.drivers.some((d) => d.code === g.code && d.team === g.team)).map((g) => `${g.code} (${g.team})`);
+  return list.filter((g) => !season.drivers.some((d) => d.code === g.code && d.team === g.team && d.number === g.number)).map((g) => `${g.code} #${g.number} (${g.team})`);
 }
 
 /** Score `received` into {year}/championship.json. Null when nobody has played that season. */

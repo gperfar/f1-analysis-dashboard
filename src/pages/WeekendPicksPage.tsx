@@ -14,7 +14,7 @@ import { HowItWorksLink } from './HowItWorksPage';
 import { routeHref, useAsync } from '../hooks';
 import { picksCloseAt, picksOpenAt } from '../lib/championship';
 import { callsForSession, choicesForSession, choiceText, markSent, Picks, picksEmail, POINTS, savePicks, sentWeekends, useGame, WEEKEND_CODES } from '../lib/game';
-import { GRIDS } from '../lib/seasonPicks';
+import { gridEntries, GRIDS } from '../lib/seasonPicks';
 import { sessionId } from '../lib/spoilers';
 import { ErrorBox, Loading } from '../components/ui';
 import PickRows from '../components/PickRows';
@@ -30,38 +30,37 @@ const LABEL: Record<string, { title: string; top: string; kind: 'qualifying' | '
 
 /**
  * The entry list to pick from: the latest race of the season (its line-up is
- * what will race), else the season's own line-up once the feed knows it (from
- * the first test), else this weekend's latest practice, else last season's
+ * what will race). Before the first one, our own line-up with this season's car
+ * numbers, or without one, this weekend's latest practice or last season's
  * final race.
  */
 async function entryList({ year, events, drivers }: SeasonStory, round: number): Promise<DriverRef[]> {
   const now = Date.now();
   const ended = (e: SeasonEvent, code: string) => e.sessions.some((s) => s.code === code && Date.parse(s.dateEnd) < now);
-  const tries: [number, number, string][] = [];
-  const lastRace = [...events].reverse().find((e) => e.round < round && ended(e, 'R'));
-  if (lastRace) tries.push([year, lastRace.round, 'R']);
-  // before the first race: everyone on our grid, with the numbers they'll race under
-  const grid = GRIDS[year] ?? [];
-  const lineUp = drivers.filter((d) => grid.some((g) => g.code === d.code));
-  if (!lastRace && grid.length && lineUp.length === grid.length) return lineUp.map((d) => ({ ...d, dashed: lineUp.find((x) => x.team === d.team) !== d })).sort(byLastName);
-  const here = events.find((e) => e.round === round);
-  for (const code of ['FP3', 'FP2', 'FP1']) if (here && ended(here, code)) tries.push([year, round, code]);
-  try {
-    const prev = await loadSeason(year - 1);
-    const last = [...prev.events].reverse().find((e) => ended(e, 'R'));
-    if (last) tries.push([year - 1, last.round, 'R']);
-  } catch {
-    // no previous season
-  }
-  for (const [y, r, c] of tries) {
-    try {
-      const story = await loadStory(y, r, c);
-      if (story.drivers.length) return [...story.drivers].sort(byLastName);
-    } catch {
-      // try the next one
+  const latest = async (tries: [number, number, string][]) => {
+    for (const [y, r, c] of tries) {
+      try {
+        const story = await loadStory(y, r, c);
+        if (story.drivers.length) return [...story.drivers].sort(byLastName);
+      } catch {
+        // try the next one
+      }
     }
-  }
-  throw new Error('No entry list available yet for this weekend.');
+    return null;
+  };
+  const lastRace = [...events].reverse().find((e) => e.round < round && ended(e, 'R'));
+  const racing = lastRace && (await latest([[year, lastRace.round, 'R']]));
+  if (racing) return racing;
+  const prev = await loadSeason(year - 1).catch(() => null);
+  // never last season's list as it is: its car numbers can belong to nobody now
+  if (GRIDS[year]) return gridEntries(year, drivers, prev?.drivers ?? []).sort(byLastName);
+  const here = events.find((e) => e.round === round);
+  const tries = ['FP3', 'FP2', 'FP1'].filter((code) => here && ended(here, code)).map((code): [number, number, string] => [year, round, code]);
+  const last = [...(prev?.events ?? [])].reverse().find((e) => ended(e, 'R'));
+  if (last) tries.push([year - 1, last.round, 'R']);
+  const found = await latest(tries);
+  if (!found) throw new Error('No entry list available yet for this weekend.');
+  return found;
 }
 
 export default function WeekendPicksPage({ year, round }: { year: number; round: number }) {

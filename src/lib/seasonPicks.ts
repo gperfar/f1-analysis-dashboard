@@ -5,35 +5,53 @@
  * can also show how everyone's picks would do if the season ended today.
  */
 import { entryCode, mailLinks, read, readEntryCode, write } from './game';
-import type { SeasonStory } from './story';
+import type { DriverRef, SeasonStory } from './story';
 
 export interface GridDriver {
   code: string;
   name: string;
   team: string;
+  /** Car number: weekend picks are kept by it, and some drivers change theirs between seasons. */
+  number: number;
 }
 
 /**
  * The line-up to pick from, by season. Written by hand because picks open
  * before the first test, when the data feed doesn't know the drivers yet.
- * Codes and team names must match the feed's (the build warns if they don't).
+ * Codes, numbers and team names must match the feed's (the build warns if they
+ * don't). The numbers are the FIA entry list's.
  */
-const grid = (teams: [string, [string, string], [string, string]][]): GridDriver[] => teams.flatMap(([team, ...ds]) => ds.map(([code, name]) => ({ code, name, team })));
+const grid = (teams: [string, [string, string, number], [string, string, number]][]): GridDriver[] => teams.flatMap(([team, ...ds]) => ds.map(([code, name, number]) => ({ code, name, team, number })));
 export const GRIDS: Record<number, GridDriver[]> = {
   2027: grid([
-    ['Alpine', ['COL', 'Franco Colapinto'], ['GAS', 'Pierre Gasly']],
-    ['Aston Martin', ['ALO', 'Fernando Alonso'], ['STR', 'Lance Stroll']],
-    ['Audi', ['BOR', 'Gabriel Bortoleto'], ['HUL', 'Nico Hülkenberg']],
-    ['Cadillac', ['BOT', 'Valtteri Bottas'], ['PER', 'Sergio Pérez']],
-    ['Ferrari', ['HAM', 'Lewis Hamilton'], ['LEC', 'Charles Leclerc']],
-    ['Haas F1 Team', ['BEA', 'Oliver Bearman'], ['CAM', 'Rafael Câmara']],
-    ['McLaren', ['NOR', 'Lando Norris'], ['PIA', 'Oscar Piastri']],
-    ['Mercedes', ['ANT', 'Kimi Antonelli'], ['RUS', 'George Russell']],
-    ['Racing Bulls', ['LAW', 'Liam Lawson'], ['LIN', 'Arvid Lindblad']],
-    ['Red Bull Racing', ['HAD', 'Isack Hadjar'], ['VER', 'Max Verstappen']],
-    ['Williams', ['ALB', 'Alexander Albon'], ['SAI', 'Carlos Sainz']],
+    ['Alpine', ['COL', 'Franco Colapinto', 43], ['GAS', 'Pierre Gasly', 10]],
+    ['Aston Martin', ['ALO', 'Fernando Alonso', 14], ['STR', 'Lance Stroll', 18]],
+    ['Audi', ['BOR', 'Gabriel Bortoleto', 5], ['HUL', 'Nico Hülkenberg', 27]],
+    ['Cadillac', ['BOT', 'Valtteri Bottas', 77], ['PER', 'Sergio Pérez', 11]],
+    ['Ferrari', ['HAM', 'Lewis Hamilton', 44], ['LEC', 'Charles Leclerc', 16]],
+    ['Haas F1 Team', ['BEA', 'Oliver Bearman', 87], ['CAM', 'Rafael Câmara', 50]],
+    ['McLaren', ['NOR', 'Lando Norris', 4], ['PIA', 'Oscar Piastri', 81]],
+    ['Mercedes', ['ANT', 'Kimi Antonelli', 12], ['RUS', 'George Russell', 63]],
+    ['Racing Bulls', ['LAW', 'Liam Lawson', 30], ['LIN', 'Arvid Lindblad', 41]],
+    ['Red Bull Racing', ['HAD', 'Isack Hadjar', 6], ['VER', 'Max Verstappen', 3]],
+    ['Williams', ['ALB', 'Alexander Albon', 23], ['SAI', 'Carlos Sainz', 55]],
   ]),
 };
+
+/**
+ * Our line-up as an entry list, for before the season's first race: the feed's
+ * number once it has this season's drivers, ours until then. `known` is any
+ * older entry list, only for the colours and photos: its numbers can be out of date.
+ */
+export function gridEntries(year: number, feed: SeasonStory['drivers'], known: SeasonStory['drivers']): DriverRef[] {
+  const list = GRIDS[year] ?? [];
+  return list.map((g, i) => {
+    const now = feed.find((d) => d.code === g.code && d.team === g.team);
+    const old = known.find((d) => d.code === g.code);
+    const color = now?.color ?? [...feed, ...known].find((d) => d.team === g.team)?.color ?? old?.color ?? '#888888';
+    return { number: now?.number ?? g.number, code: g.code, name: g.name, team: g.team, color, dashed: list.findIndex((x) => x.team === g.team) !== i, headshot: now?.headshot ?? old?.headshot ?? null };
+  });
+}
 
 /** The season the predictions championship is on (or about to start). */
 export const GAME_YEAR = Math.max(...Object.keys(GRIDS).map(Number));
