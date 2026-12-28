@@ -29,8 +29,8 @@ const LABEL: Record<string, { title: string; top: string; kind: 'qualifying' | '
 };
 
 /**
- * The entry list to pick from: the latest race of the season (its line-up is
- * what will race). Before the first one, our own line-up with this season's car
+ * The entry list to pick from: the latest race of the season, plus our
+ * line-up's drivers who missed it. Before the first one, our own line-up with this season's car
  * numbers, or without one, this weekend's latest practice or last season's
  * final race.
  */
@@ -50,7 +50,8 @@ async function entryList({ year, events, drivers }: SeasonStory, round: number):
   };
   const lastRace = [...events].reverse().find((e) => e.round < round && ended(e, 'R'));
   const racing = lastRace && (await latest([[year, lastRace.round, 'R']]));
-  if (racing) return racing;
+  // plus anyone on our grid who missed that race: they may well be back for this one
+  if (racing) return [...racing, ...gridEntries(year, drivers, []).filter((g) => !racing.some((d) => d.code === g.code))].sort(byLastName);
   const prev = await loadSeason(year - 1).catch(() => null);
   // never last season's list as it is: its car numbers can belong to nobody now
   if (GRIDS[year]) return gridEntries(year, drivers, prev?.drivers ?? []).sort(byLastName);
@@ -97,7 +98,8 @@ function Picker({ year, event, drivers }: { year: number; event: SeasonEvent; dr
   const [drafts, setDrafts] = useState<Record<string, Picks>>(() => Object.fromEntries(codes.map((c) => [c, mine[sessionId(year, event.round, c)] ?? empty()])));
   const sent = sentWeekends()[weekend];
   const byNumber = useMemo(() => new Map(drivers.map((d) => [d.number, d])), [drivers]);
-  const calls = (c: string) => callsForSession(year, event.round, c, drivers.length);
+  // a stand-in can make the list longer than the grid
+  const calls = (c: string) => callsForSession(year, event.round, c, GRIDS[year]?.length ?? drivers.length);
   const choices = (c: string) => choicesForSession(year, event.round, c);
   const codeOf = (n: number) => byNumber.get(n)?.code ?? `#${n}`;
 

@@ -43,6 +43,8 @@ export interface Mail {
 export interface Friend {
   name: string;
   address: string;
+  /** When they joined, if known. */
+  since?: number;
 }
 interface GameEmail {
   /** When the owner's preview goes out by itself. */

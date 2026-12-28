@@ -42,8 +42,11 @@ const weekendOrder = (w: WeekendStanding) => {
   return rows.map(([player, points]) => ({ player, points, place: rows.findIndex((r) => r[1] === points) + 1 }));
 };
 
-/** What there is to say about the weekend, most interesting first. Points and places only. */
-export function gossip(history: WeekendStanding[], final: boolean): string[] {
+/**
+ * What there is to say about the weekend, most interesting first. Points and places only.
+ * `active`: who still gets the emails, so nobody who has left is teased for forgetting.
+ */
+export function gossip(history: WeekendStanding[], final: boolean, active?: string[]): string[] {
   const w = history[history.length - 1];
   const before = history[history.length - 2];
   const order = weekendOrder(w);
@@ -80,7 +83,7 @@ export function gossip(history: WeekendStanding[], final: boolean): string[] {
     );
   // only people who have played before: someone new hasn't forgotten anything
   const played = new Set(before?.table.map((r) => r.player));
-  const absent = w.table.filter((r) => played.has(r.player) && !w.points.has(r.player)).map((r) => r.player);
+  const absent = w.table.filter((r) => played.has(r.player) && !w.points.has(r.player) && (!active || active.includes(r.player))).map((r) => r.player);
   if (absent.length) out.push(`${list(absent)} sent no picks. ${absent.length === 1 ? 'The reminder did its best.' : 'The reminders did their best.'}`);
   if (!final && w.table.length > 1 && w.table[0].total > 0) {
     const lead = w.table[0].total - w.table[1].total;
@@ -95,9 +98,13 @@ export interface RecapTo {
   inbox: string;
   /** They have already sent picks for the next weekend. */
   nextSent?: boolean;
+  /** When they joined: before this weekend's picks closed, they could have played it. */
+  since?: number;
+  /** The names of everyone who still gets the emails. */
+  active?: string[];
 }
 
-export function mondayRecapEmail(season: SeasonStory, data: ChampionshipData, event: SeasonEvent, now: number, { name, inbox, nextSent }: RecapTo): Mail {
+export function mondayRecapEmail(season: SeasonStory, data: ChampionshipData, event: SeasonEvent, now: number, { name, inbox, nextSent, since, active }: RecapTo): Mail {
   const { year } = season;
   const short = shortName(event);
   const final = event === season.events[season.events.length - 1];
@@ -112,7 +119,7 @@ export function mondayRecapEmail(season: SeasonStory, data: ChampionshipData, ev
   const champions = w.table.filter((r) => r.position === 1).map((r) => r.player);
 
   const you = !mine
-    ? row?.weekends || data.season?.entries.some((e) => e.player === name)
+    ? row?.weekends || data.season?.entries.some((e) => e.player === name) || (since != null && since < (picksCloseAt(event) ?? 0))
       ? 'you sat this one out, so no points this weekend.'
       : "you weren't on the grid for this one yet. Here's what you're up against."
     : order.length < 2
@@ -126,7 +133,7 @@ export function mondayRecapEmail(season: SeasonStory, data: ChampionshipData, ev
           : `you scored ${pts(mine.points)}, ${ordinal(mine.place)} of ${order.length} this weekend.`;
   const crown = final ? `And that's the season: ${list(champions)} ${champions.length > 1 ? 'share the title' : `${champions[0] === name ? '(yes, you) ' : ''}is the ${year} predictions champion`}.` : '';
   const intro = `${name}, ${you}${crown ? ` ${crown}` : ''}`;
-  const lines = gossip(history, final);
+  const lines = gossip(history, final, active);
   const promise = 'No drivers or race results in this email, so it’s safe to read before you watch.';
   const mark = (m: number | null) => (!m ? '' : m > 0 ? `▲${m}` : `▼${-m}`);
   const paid = payout ? 'Season picks are now included in the totals.' : '';
@@ -255,6 +262,7 @@ export async function runMondayRecaps({ out, request = '', now = Date.now(), pos
   if (!show && (now < from || now >= from + WINDOW)) return nothing;
 
   const next = season.events.find((e) => (picksCloseAt(e) ?? 0) > now);
+  const active = friends.map((f) => f.name);
   const nextSent = (f: Friend) => !!next && arrivals(received, f.address, season, String).some((a) => a.what === next.round && !a.late);
 
   if (!log.on || show) {
@@ -264,7 +272,7 @@ export async function runMondayRecaps({ out, request = '', now = Date.now(), pos
     const status = log.on ? 'Monday recaps are already on.' : `Approve it once and it goes to all ${friends.length} ${friends.length === 1 ? 'player' : 'players'} now, and by itself on the Monday after every race. Each one is written for whoever gets it.`;
     // the owner sees their own copy when they play too
     const me = friends.find((f) => box.to.includes(f.address)) ?? friends.find((f) => f.name === host());
-    const mail = mondayRecapEmail(season, data, event, now, { name: me?.name ?? (host() || 'Martín'), inbox: box.user, nextSent: me && nextSent(me) });
+    const mail = mondayRecapEmail(season, data, event, now, { name: me?.name ?? (host() || 'Martín'), inbox: box.user, nextSent: me && nextSent(me), since: me?.since, active });
     const ok = await deliver(
       {
         subject: `[Preview] ${mail.subject}`,
@@ -291,7 +299,7 @@ export async function runMondayRecaps({ out, request = '', now = Date.now(), pos
   let ok = 0;
   for (const f of todo) {
     const box = post ?? mailer();
-    if (!(await deliver(mondayRecapEmail(season, data, event, now, { name: f.name, inbox: box.user, nextSent: nextSent(f) }), [f.address], box))) continue; // the next run tries again
+    if (!(await deliver(mondayRecapEmail(season, data, event, now, { name: f.name, inbox: box.user, nextSent: nextSent(f), since: f.since, active }), [f.address], box))) continue; // the next run tries again
     waiting.splice(waiting.indexOf(key(f)), 1);
     await save();
     ok++;
